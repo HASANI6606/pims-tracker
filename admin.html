@@ -1,484 +1,450 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PIMS - Secure Admin Dashboard</title>
+    <title>PIMS — UniMAP FYP II Pharmacist Workspace</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <link rel="stylesheet" href="css/styles.css">
 </head>
-<body class="bg-gray-100 font-sans p-6">
-    <div class="max-w-4xl mx-auto bg-white p-8 rounded-lg shadow-md">
-        <h1 class="text-3xl font-bold text-blue-800 mb-6 border-b pb-3">Secure PIMS Pharmacist Dashboard</h1>
-        
-<button id="logoutBtn" style="background-color: #ef4444; color: white; padding: 8px 16px; border-radius: 6px; font-weight: bold; cursor: pointer; border: none; font-size: 14px; margin-bottom: 20px; transition: background 0.2s;" onmouseover="this.style.backgroundColor='#dc2626'" onmouseout="this.style.backgroundColor='#ef4444'">Secure Sign Out</button>
-<a href="history.html" style="background-color: #3b82f6; color: white; padding: 8px 16px; border-radius: 6px; font-weight: bold; text-decoration: none; font-size: 14px; margin-right: 10px; display: inline-block; transition: background 0.2s;" onmouseover="this.style.backgroundColor='#2563eb'" onmouseout="this.style.backgroundColor='#3b82f6'">📊 View History Ledger</a>   
+<body class="min-h-screen flex flex-col lg:flex-row font-sans antialiased">
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div>
-                <h2 class="text-xl font-semibold text-gray-700 mb-4">Register Crypto-Signed Batch</h2>
-                <form id="productForm" class="space-y-4">
-                    <div class="mt-8 p-6 bg-gray-800 rounded-lg border border-gray-700 shadow-md max-w-4xl mx-auto text-left">
-    <h2 class="text-xl font-bold text-amber-400 mb-2">🔧 Secure Data Alteration Hub</h2>
-    <p class="text-xs text-gray-400 mb-4">Modifying values below will automatically apply an immutable cryptographic alteration watermark to this batch node record.</p>
-    
-    <div class="space-y-4">
+    <!-- Sidebar -->
+    <aside class="pims-sidebar w-full lg:w-64 lg:min-h-screen border-b lg:border-b-0 lg:border-r flex flex-col justify-between shrink-0">
         <div>
-            <label class="block text-sm font-semibold text-gray-300">Target Batch ID to Alter</label>
-            <div class="flex gap-2 mt-1">
-                <input type="text" id="editBatchId" placeholder="e.g. BATCH123" class="flex-1 p-2 border rounded bg-gray-900 text-white border-gray-700 focus:ring-2 focus:ring-amber-500 outline-none">
-                <button type="button" id="loadProductBtn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded text-sm transition shrink-0">
-                    🔍 Fetch Live Data
+            <div class="px-5 py-5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                <div>
+                    <div class="text-xl font-extrabold tracking-tight">PIMS</div>
+                    <div class="text-xs pims-muted font-medium mt-0.5">UniMAP FYP II</div>
+                </div>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800/60">SHA-256</span>
+            </div>
+
+            <nav class="p-3 space-y-1.5" aria-label="Primary Sidebar Navigation">
+                <button type="button" data-view="studio" class="nav-btn active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📦</span><span>Inventory &amp; QR Studio</span>
+                </button>
+                <button type="button" data-view="batches" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>🗂️</span><span>Registered Batches</span>
+                </button>
+                <button type="button" data-view="alteration" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>🔧</span><span>Data Alteration Hub</span>
+                </button>
+                <button type="button" data-view="scanner" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📷</span><span>Scanner &amp; Verification</span>
+                </button>
+                <button type="button" data-view="ledger" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📋</span><span>Audit Ledger</span>
+                </button>
+            </nav>
+
+            <div class="px-4 py-2">
+                <div class="text-[11px] font-semibold uppercase tracking-wider pims-muted mb-2">Standalone Pages</div>
+                <div class="flex flex-wrap lg:flex-col gap-1.5 text-xs">
+                    <a href="index.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">📱 Public Scanner</a>
+                    <a href="patient.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">🩺 Patient Portal</a>
+                    <a href="history.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">📊 Standalone Ledger</a>
+                    <a href="login.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">🔐 Login Gate</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-3">
+            <div class="p-3.5 rounded-xl pims-card border">
+                <div class="text-[10px] font-bold tracking-wider uppercase text-blue-400">ACTIVE ROLE • ADMIN</div>
+                <div id="sidebarUserEmail" class="text-xs font-semibold truncate mt-1">Authenticating...</div>
+                <div class="flex items-center gap-1.5 text-[11px] pims-muted mt-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse inline-block"></span>
+                    <span>Firebase RTDB Synced</span>
+                </div>
+                <button id="logoutBtn" type="button" class="mt-3 w-full py-1.5 px-3 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-semibold transition cursor-pointer">
+                    Secure Sign Out
                 </button>
             </div>
         </div>
+    </aside>
 
-        <hr class="border-gray-700 my-2">
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-                <label class="block text-sm font-semibold text-gray-300">Updated Stock Quantity</label>
-                <input type="number" id="editStock" class="w-full mt-1 p-2 border rounded bg-gray-900 text-white border-gray-700 focus:ring-2 focus:ring-amber-500 outline-none">
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+        <header class="pims-topbar h-14 px-6 border-b flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+                <span id="topbarTitle" class="text-sm font-bold truncate">Inventory &amp; QR Studio</span>
             </div>
-
-            <div>
-                <label class="block text-sm font-semibold text-gray-300">Updated Unit Price (RM)</label>
-                <input type="number" step="0.01" id="editPrice" class="w-full mt-1 p-2 border rounded bg-gray-900 text-white border-gray-700 focus:ring-2 focus:ring-amber-500 outline-none">
+            <div class="flex items-center gap-2 shrink-0">
+                <span class="hidden sm:inline-block text-xs px-2.5 py-1 rounded-md bg-blue-950/80 text-blue-300 border border-blue-800/50 font-semibold">Admin</span>
+                <button id="exportCsvBtn" type="button" class="pims-card px-3 py-1.5 rounded-md border text-xs font-semibold hover:opacity-85 transition cursor-pointer">
+                    ⬇️ Export CSV
+                </button>
+                <button id="themeToggleBtn" type="button" class="pims-card px-2.5 py-1.5 rounded-md border text-xs cursor-pointer" title="Toggle Theme">
+                    <span id="themeIcon">☀️</span>
+                </button>
             </div>
+        </header>
+
+        <main class="flex-1 p-6 max-w-6xl w-full mx-auto space-y-6">
+
+            <!-- VIEW 1: INVENTORY & QR STUDIO -->
+            <section id="view-studio" class="view-section space-y-6">
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Inventory Registry &amp; Cryptographic QR Studio</h1>
+                    <p class="text-sm pims-muted mt-1">Register SHA-256 signed pharmaceutical batches, generate 180×180px QR labels, and push live safety records to Firebase.</p>
+                </div>
+
+                <!-- Localhost Public Gateway Config Banner -->
+                <div class="pims-card border rounded-xl p-4 space-y-2.5">
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <label for="gatewayUrlInput" class="text-xs font-semibold pims-muted shrink-0">🌐 Public Patient Gateway URL (GitHub Pages):</label>
+                        <div class="flex flex-1 gap-2">
+                            <input id="gatewayUrlInput" type="url" placeholder="https://hasani6606.github.io/pims-tracker" class="pims-input flex-1 px-3 py-1.5 rounded-lg border text-xs font-mono">
+                            <button id="saveGatewayBtn" type="button" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer shrink-0">
+                                Save URL
+                            </button>
+                        </div>
+                    </div>
+                    <p id="localEnvWarning" class="hidden text-[11px] text-amber-400">
+                        ⚠️ Running locally (localhost/file). Enter your GitHub Pages base URL above so smartphones scanning generated QR codes can open the live Patient Portal over 4G/5G!
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                    <div class="xl:col-span-2 pims-card border rounded-xl p-6 shadow-xl">
+                        <h2 class="text-lg font-bold">Register Crypto-Signed Batch</h2>
+                        <p class="text-xs pims-muted mt-0.5 mb-5">Computes deterministic SHA-256 digest from Batch ID, Medication Name, GTIN, Expiry Date, and System Salt.</p>
+
+                        <form id="productForm" class="space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label for="batchId" class="block text-xs font-semibold pims-muted mb-1.5">Batch ID / Unique Serial</label>
+                                    <input type="text" id="batchId" placeholder="e.g. AMX501" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="prodName" class="block text-xs font-semibold pims-muted mb-1.5">Medication Name</label>
+                                    <input type="text" id="prodName" placeholder="e.g. Amoxicillin 500mg" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="gtin" class="block text-xs font-semibold pims-muted mb-1.5">GTIN / Barcode</label>
+                                    <input type="text" id="gtin" placeholder="e.g. 09551234567890" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="expiryDate" class="block text-xs font-semibold pims-muted mb-1.5">Expiry Date</label>
+                                    <input type="date" id="expiryDate" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="supplierInput" class="block text-xs font-semibold pims-muted mb-1.5">Supplier Name</label>
+                                    <input type="text" id="supplierInput" placeholder="e.g. PharmaCorp Labs" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label for="stockInput" class="block text-xs font-semibold pims-muted mb-1.5">Stock Qty</label>
+                                        <input type="number" id="stockInput" min="0" placeholder="500" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                    </div>
+                                    <div>
+                                        <label for="priceInput" class="block text-xs font-semibold pims-muted mb-1.5">Unit Price (RM)</label>
+                                        <input type="number" step="0.01" min="0" id="priceInput" placeholder="18.50" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full py-3 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg transition cursor-pointer">
+                                🔐 Sign &amp; Generate Cryptographic QR Label
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="pims-card border rounded-xl p-6 shadow-xl flex flex-col items-center justify-center text-center">
+                        <h3 class="text-base font-bold mb-3">Generated Product QR Label</h3>
+                        <div id="qrcode" class="p-4 bg-white rounded-xl shadow-inner min-h-[212px] min-w-[212px] flex items-center justify-center">
+                            <span class="text-xs text-slate-400">Submit a batch or click QR on any row</span>
+                        </div>
+                        <p id="qrCaptionLabel" class="text-xs font-mono text-blue-400 mt-3 break-all"></p>
+                        <p id="qrEncodedUrlPreview" class="hidden text-[10px] font-mono pims-muted mt-1 break-all max-w-full"></p>
+                        <p id="qrLocalhostAlert" class="hidden mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/80 border border-amber-500/60 text-amber-200 text-[11px] leading-snug">
+                            ⚠️ QR points to localhost (127.0.0.1) — phones cannot open it! Paste your GitHub Pages URL or laptop Wi-Fi IP above and click Save URL.
+                        </p>
+                        <p id="qrCompileTime" class="hidden text-[11px] text-emerald-400 mt-1 font-medium"></p>
+
+                        <div class="flex flex-wrap justify-center items-center gap-2 mt-3 text-xs">
+                            <a id="qrPatientLink" href="patient.html" target="_blank" class="hidden px-2.5 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/60 hover:bg-emerald-900">
+                                Open Link ↗
+                            </a>
+                            <button id="downloadQrBtn" type="button" class="hidden px-2.5 py-1 rounded bg-blue-950 text-blue-300 border border-blue-700/60 hover:bg-blue-900 cursor-pointer">
+                                ⬇️ PNG
+                            </button>
+                            <button id="printQrBtn" type="button" class="hidden px-2.5 py-1 rounded bg-slate-800 text-slate-200 border border-slate-600 hover:bg-slate-700 cursor-pointer">
+                                🖨️ Print Label
+                            </button>
+                            <button id="copyQrLinkBtn" type="button" class="hidden px-2.5 py-1 rounded bg-slate-800 text-slate-200 border border-slate-600 hover:bg-slate-700 cursor-pointer">
+                                📋 Copy URL
+                            </button>
+                        </div>
+
+                        <p class="text-[11px] pims-muted mt-3 leading-relaxed">
+                            Embeds a tamper-evident SHA-256 verification payload linked directly to the real-time Patient Portal.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 2: REGISTERED BATCHES LEDGER -->
+            <section id="view-batches" class="view-section hidden space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <h1 class="text-2xl font-bold">🗂️ Certified Production Ledger Tracking</h1>
+                        <p class="text-sm pims-muted mt-1">Monitor inventory health, view QR labels, toggle AUTHORIZED / RECALLED / TAMPERED states, or delete batches.</p>
+                    </div>
+                    <button id="exportInventoryCsvBtn" type="button" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer shrink-0">
+                        ⬇️ Export Inventory CSV
+                    </button>
+                </div>
+
+                <!-- Live Inventory KPI Strip -->
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase pims-muted">Total Batches</div>
+                        <div id="kpiTotalBatches" class="text-xl font-bold mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-emerald-400">Authorized</div>
+                        <div id="kpiAuthorizedBatches" class="text-xl font-bold text-emerald-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-rose-400">Recalled / Tampered</div>
+                        <div id="kpiFlaggedBatches" class="text-xl font-bold text-rose-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-amber-400">Expiring ≤ 30d</div>
+                        <div id="kpiExpiringBatches" class="text-xl font-bold text-amber-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-amber-400">Low Stock ≤ 20</div>
+                        <div id="kpiLowStockBatches" class="text-xl font-bold text-amber-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-blue-400">Stock Value</div>
+                        <div id="kpiInventoryValue" class="text-lg font-bold text-blue-400 mt-1">RM 0.00</div>
+                    </div>
+                </div>
+
+                <!-- Search & Status Filter Bar -->
+                <div class="pims-card border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <input id="batchFilterInput" type="text" placeholder="Search batch ID, medication, supplier, GTIN..." class="pims-input px-3 py-1.5 rounded-lg border text-xs w-full sm:w-72">
+                    <div class="flex flex-wrap gap-1.5 text-xs">
+                        <button type="button" data-batch-flt="ALL" class="batch-flt px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer">All</button>
+                        <button type="button" data-batch-flt="AUTHORIZED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Authorized</button>
+                        <button type="button" data-batch-flt="RECALLED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Recalled</button>
+                        <button type="button" data-batch-flt="TAMPERED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Tampered</button>
+                        <button type="button" data-batch-flt="EXPIRED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Expired</button>
+                    </div>
+                </div>
+
+                <div class="pims-card border rounded-xl overflow-hidden shadow-xl">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="text-xs uppercase border-b border-[var(--border-subtle)] pims-muted">
+                                <tr>
+                                    <th class="py-3.5 px-4">Medication &amp; Supplier</th>
+                                    <th class="py-3.5 px-4">Batch ID</th>
+                                    <th class="py-3.5 px-4">Stock / Price</th>
+                                    <th class="py-3.5 px-4">Expiration</th>
+                                    <th class="py-3.5 px-4">Safety Status</th>
+                                    <th class="py-3.5 px-4 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productsTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 3: DATA ALTERATION HUB -->
+            <section id="view-alteration" class="view-section hidden space-y-6">
+                <div>
+                    <h1 class="text-2xl font-bold text-amber-400">🔧 Secure Data Alteration Hub</h1>
+                    <p class="text-sm pims-muted mt-1">Modifying stock or pricing permanently burns an immutable audit watermark into the batch record. Only admins can delete batches.</p>
+                </div>
+
+                <div class="pims-card border rounded-xl p-6 shadow-xl space-y-4 max-w-3xl">
+                    <div>
+                        <label for="editBatchId" class="block text-xs font-semibold pims-muted mb-1.5">Target Batch ID to Alter / Delete</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="editBatchId" placeholder="e.g. AMX501" class="pims-input flex-1 px-3.5 py-2.5 rounded-lg border text-sm font-mono">
+                            <button type="button" id="loadProductBtn" class="px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer shrink-0">
+                                🔍 Fetch Live Data
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="alterationBatchPreview" class="hidden p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-xs text-blue-300 font-medium"></div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="editStock" class="block text-xs font-semibold pims-muted mb-1.5">Updated Stock Quantity</label>
+                            <input type="number" min="0" id="editStock" class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                        </div>
+                        <div>
+                            <label for="editPrice" class="block text-xs font-semibold pims-muted mb-1.5">Updated Unit Price (RM)</label>
+                            <input type="number" step="0.01" min="0" id="editPrice" class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-3 pt-1">
+                        <button type="button" id="submitAlterationBtn" class="flex-1 py-3 px-4 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition cursor-pointer">
+                            💾 Apply Alteration &amp; Inject Security Watermark
+                        </button>
+                        <button type="button" id="deleteAlterationBtn" class="hidden sm:w-auto py-3 px-5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-bold text-sm border border-rose-500/60 transition cursor-pointer">
+                            🗑️ Delete Batch (Admin)
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 4: EMBEDDED SCANNER & VERIFICATION -->
+            <section id="view-scanner" class="view-section hidden space-y-6">
+                <div>
+                    <h1 class="text-2xl font-bold text-emerald-400">📷 Crypto-Scanner &amp; Verification</h1>
+                    <p class="text-sm pims-muted mt-1">Scan a batch QR code or test a payload manually to verify SHA-256 signature, safety status, and expiration.</p>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="pims-card border rounded-xl p-5 shadow-xl space-y-4">
+                        <div id="reader" class="w-full bg-black rounded-lg overflow-hidden min-h-[260px]"></div>
+                        <div id="adminQrFileDecodeHost" class="hidden"></div>
+                        <p id="adminScannerStatusBar" class="text-xs pims-muted text-center">Ready to scan.</p>
+                        <div class="flex gap-2">
+                            <label for="adminQrFileInput" class="flex-1 text-center pims-sub hover:opacity-85 border rounded-lg py-2 px-3 text-xs font-semibold cursor-pointer transition">
+                                🖼️ Upload QR Image
+                            </label>
+                            <input id="adminQrFileInput" type="file" accept="image/*" class="hidden">
+                        </div>
+                        <button id="resetScanBtn" type="button" class="hidden w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition cursor-pointer">
+                            Scan Another Product
+                        </button>
+                        <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                            <label for="adminManualPayloadInput" class="block text-xs font-semibold pims-muted">Manual Batch ID / QR Payload Verification</label>
+                            <div class="flex gap-2">
+                                <input id="adminManualPayloadInput" type="text" placeholder="e.g. AMX501 or AMX501|<sha256>" class="pims-input flex-1 px-3 py-2 rounded-lg border font-mono text-xs">
+                                <button id="adminManualVerifyBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">
+                                    Verify
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="scanResultCard" class="pims-card border rounded-xl p-6 shadow-xl flex flex-col justify-center">
+                        <div id="scanPlaceholder" class="text-center pims-muted text-sm py-10">
+                            Point your camera at a PIMS batch QR code or enter a Batch ID to inspect verification status.
+                        </div>
+                        <div id="scanResultBody" class="hidden space-y-3">
+                            <h2 id="scanStatusTitle" class="text-xl font-bold"></h2>
+                            <p id="scanStatusDesc" class="text-xs pims-muted"></p>
+                            <div class="border-t border-[var(--border-subtle)] pt-3 space-y-2 text-sm">
+                                <div class="flex justify-between"><span class="pims-muted">Batch ID:</span> <span id="scanResBatch" class="font-mono font-bold"></span></div>
+                                <div class="flex justify-between"><span class="pims-muted">Medication:</span> <span id="scanResName" class="font-semibold"></span></div>
+                                <div class="flex justify-between"><span class="pims-muted">GTIN:</span> <span id="scanResGtin" class="font-mono"></span></div>
+                                <div class="flex justify-between"><span class="pims-muted">Expiry Date:</span> <span id="scanResExpiry" class="font-semibold"></span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 5: AUDIT LOGS -->
+            <section id="view-ledger" class="view-section hidden space-y-6">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h1 class="text-2xl font-bold">📋 Track &amp; Trace Audit Ledger</h1>
+                        <p class="text-sm pims-muted mt-1">Real-time scan logs, safety status overrides, alterations, and deletions.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="exportLogsCsvBtn" type="button" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">
+                            ⬇️ Export Logs CSV
+                        </button>
+                        <button id="clearLogsBtn" type="button" class="px-3.5 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 text-xs font-semibold transition cursor-pointer">
+                            Clear Logs
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase pims-muted">Total Events</div>
+                        <div id="countTotal" class="text-2xl font-bold mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-emerald-400">Authentic</div>
+                        <div id="countSuccess" class="text-2xl font-bold text-emerald-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-amber-400">Recalled / Expired</div>
+                        <div id="countBlocked" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border border-rose-900/70 rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-rose-400">Fraud / Unknown</div>
+                        <div id="countFraud" class="text-2xl font-bold text-rose-400 mt-1">0</div>
+                    </div>
+                </div>
+
+                <div class="pims-card border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <input id="adminLogSearch" type="text" placeholder="Search batch, drug, or checkpoint..." class="pims-input px-3 py-1.5 rounded-lg border text-xs w-60">
+                        <label class="inline-flex items-center gap-1.5 text-xs pims-muted cursor-pointer">
+                            <input id="adminLogAlteredOnly" type="checkbox">
+                            <span>Altered watermark only</span>
+                        </label>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 text-xs">
+                        <button type="button" data-log-flt="ALL" class="admin-log-flt px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer">All</button>
+                        <button type="button" data-log-flt="success" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Authentic</button>
+                        <button type="button" data-log-flt="blocked" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Blocked</button>
+                        <button type="button" data-log-flt="fraud" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Fraud</button>
+                        <button type="button" data-log-flt="admin" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Admin</button>
+                    </div>
+                </div>
+
+                <div class="pims-card border rounded-xl overflow-hidden shadow-xl">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="border-b border-[var(--border-subtle)] pims-muted text-xs uppercase">
+                                    <th class="p-4">Timestamp</th>
+                                    <th class="p-4">Batch ID</th>
+                                    <th class="p-4">Checkpoint Location</th>
+                                    <th class="p-4">Verification Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="logTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Print-Only Formatted Medication QR Label -->
+    <div id="pimsPrintLabel" class="hidden print:block">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px;">
+            PIMS • CERTIFIED PHARMACEUTICAL LABEL
         </div>
-
-        <button type="button" id="submitAlterationBtn" class="w-full mt-2 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded transition shadow-md">
-            💾 Apply Alteration & Inject Security Watermark
-        </button>
+        <div id="printLabelName" style="font-size: 18px; font-weight: 800; margin-bottom: 2px;"></div>
+        <div id="printLabelBatch" style="font-size: 13px; font-family: monospace; font-weight: 700; margin-bottom: 12px;"></div>
+        <div id="printLabelQr" style="display: flex; justify-content: center; margin-bottom: 12px;"></div>
+        <div id="printLabelMeta" style="font-size: 11px; font-family: monospace;"></div>
+        <div style="font-size: 10px; margin-top: 8px; opacity: 0.75;">Scan QR with smartphone camera to verify live safety status</div>
     </div>
-</div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600">Batch ID / Unique Serial</label>
-                        <input type="text" id="batchId" required class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600">Medication Name</label>
-                        <input type="text" id="prodName" required class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600">GTIN / Code Bar</label>
-                        <input type="text" id="gtin" required class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-600">Expiry Date</label>
-                        <input type="date" id="expiryDate" required class="w-full mt-1 p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none">
-                    </div>
-                    <button type="submit" class="w-full bg-blue-600 text-white font-bold p-2 rounded hover:bg-blue-700 transition">Generate Cryptographic Label</button>
-               <div class="mt-4">
-    <label class="block text-sm font-semibold text-gray-700">Supplier Name</label>
-    <input type="text" id="supplierInput" required class="w-full mt-1 p-2 border rounded bg-gray-50 text-gray-900 border-gray-300">
-</div>
 
-<div class="mt-4">
-    <label class="block text-sm font-semibold text-gray-700">Stock Quantity</label>
-    <input type="number" id="stockInput" required class="w-full mt-1 p-2 border rounded bg-gray-50 text-gray-900 border-gray-300">
-</div>
-
-<div class="mt-4">
-    <label class="block text-sm font-semibold text-gray-700">Unit Price (RM)</label>
-    <input type="number" step="0.01" id="priceInput" required class="w-full mt-1 p-2 border rounded bg-gray-50 text-gray-900 border-gray-300">
-</div>
-               
-                </form>
-            </div>
-
-            <div class="flex flex-col items-center justify-center border-l pl-4 border-gray-200">
-                <h3 class="text-lg font-semibold text-gray-700 mb-4">Generated Product QR Label</h3>
-                <div id="qrcode" class="p-4 bg-white border shadow-inner"></div>
-                <p class="text-xs text-gray-400 mt-2 text-center text-wrap max-w-xs">This matrix label embeds a tamper-proof SHA-256 digital verification signature.</p>
-            </div>
-        </div>
-    </div>
-    <div class="max-w-4xl mx-auto bg-white p-6 rounded-lg shadow-md mt-6 border border-gray-200">
-    <h3 class="text-lg font-bold text-gray-700 mb-4 flex items-center gap-2">
-        📋 Certified Production Ledger Tracking
-    </h3>
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left text-gray-500">
-            <thead class="text-xs text-gray-700 uppercase bg-gray-50 border-b border-gray-200">
-                <tr>
-                    <th class="py-3 px-4">Medication Name</th>
-                    <th class="py-3 px-4">Batch ID</th>
-                    <th class="py-3 px-4">Expiration</th>
-                    <th class="py-3 px-4">Safety Status</th>
-                    <th class="py-3 px-4 text-right">Actions</th>
-                </tr>
-            </thead>
-            <tbody id="productsTableBody">
-                </tbody>
-        </table>
-    </div>
-</div>
-
-
-    <script>
-        const firebaseConfig = {
-            apiKey: "AIzaSyBEC4xARqZ0CZSNLhlVLjid8UxuyY3E5KI",
-            authDomain: "pims-pharmaceutical.firebaseapp.com",
-            databaseURL: "https://pims-pharmaceutical-default-rtdb.asia-southeast1.firebasedatabase.app",
-            projectId: "pims-pharmaceutical",
-            storageBucket: "pims-pharmaceutical.firebasestorage.app",
-            messagingSenderId: "996269903404",
-            appId: "1:996269903404:web:9d257e2644f1a571ea4b89",
-            measurementId: "G-1BR530YXWK"
-        };
-        
-        if (!firebase.apps.length) {
-            firebase.initializeApp(firebaseConfig);
-        }
-        const database = firebase.database();
-
-        // Secret key known only to the authorized system environment
-        const SYSTEM_SECRET_SALT = "UniMAP_FYP_Secret_2026";
-      
-document.getElementById('logoutBtn').addEventListener('click', () => {
-    firebase.auth().signOut().then(() => {
-        alert("Session terminated successfully.");
-        window.location.href = "login.html";
-    }).catch((error) => {
-        alert("Error signing out: " + error.message);
-    });
-});
-  
-// 1. COMPLETELY DESTROY BROWSER ARROW SNAPSHOT CACHE FORCIBLY
-window.addEventListener('pageshow', function (event) {
-    if (event.persisted || (window.performance && window.performance.navigation.type === 2)) {
-        window.location.reload();
-    }
-});
-
-// 2. THE ULTIMATE LIVE AUTH GATEKEEPER ENGINE (WITH HISTORY DESTRUCTION)
-firebase.auth().onAuthStateChanged((user) => {
-    if (!user) {
-        // Overwrites the history entry so they cannot hit "Forward" to return here
-        window.location.replace("login.html");
-    } else {
-        // Double check permissions with the live backend database node
-        database.ref('users/' + user.uid).once('value').then((snapshot) => {
-            const userData = snapshot.val();
-            if (!userData || userData.role !== "ADMIN") {
-                alert("Access Denied: Administrative Clearance Required.");
-                window.location.replace("patient.html");
-            }
-        }).catch((err) => {
-            console.error("RBAC Validation Error:", err);
-            window.location.replace("login.html");
-        });
-    }
-});
-
-       // --- SECURE FORM INPUT CAPTURE WITH DOUBLE-VERIFICATION DIALOGUE ---
-document.getElementById('productForm').addEventListener('submit', function(e) {
-    e.preventDefault();
-
-    // 1. Gather original tracking data fields from form inputs
-    const batchId = document.getElementById('batchId').value.trim();
-    const prodName = document.getElementById('prodName').value.trim();
-    const gtin = document.getElementById('gtin').value.trim();
-    const expiryDate = document.getElementById('expiryDate').value;
-
-    // 2. Gather Supervisor requirements fields
-    const supplier = document.getElementById('supplierInput').value.trim();
-    const stock = document.getElementById('stockInput').value.trim();
-    const price = document.getElementById('priceInput').value.trim();
-
-    // 3. Format a highly visible itemized confirmation manifest review layout list
-    const confirmationManifest = 
-        "⚠️ CRITICAL DATA REVIEW CACHE\n" +
-        "Please double check that all inputs align with official pharmacy shipping logs:\n" +
-        "-------------------------------------------------------\n" +
-        "📦 BATCH TRACK ID : " + batchId + "\n" +
-        "💊 MEDICINE NAME  : " + prodName + "\n" +
-        "🔢 GTIN BARCODE   : " + gtin + "\n" +
-        "⏳ EXPIRY DATE    : " + expiryDate + "\n" +
-        "🏭 SUPPLIER NAME  : " + supplier + "\n" +
-        "📊 INITIAL STOCK  : " + stock + " Units\n" +
-        "💰 UNIT PRICE     : RM " + parseFloat(price).toFixed(2) + "\n" +
-        "-------------------------------------------------------\n" +
-        "Do you confirm that the metadata records captured above are completely accurate?";
-
-    // 4. Trigger modal review loop confirmation step
-    const adminConfirmation = confirm(confirmationManifest);
-    
-    if (!adminConfirmation) {
-        alert("Operation Aborted. Data entry was discarded.");
-        return; // Exit out safely without altering anything
-    }
-
-    alert("Verification success. Processing cryptographic signatures...");
-
-    // 5. Generate SHA-256 digital fingerprint signature combining text payload with system salt
-    const inputDataToSign = batchId + prodName + gtin + expiryDate + SYSTEM_SECRET_SALT;
-    const digitalSignatureHash = CryptoJS.SHA256(inputDataToSign).toString();
-
-    // 6. Save data payload parameters to Firebase database cloud ledger node
-    // Note: We use 'products/' to match line 140 of your screenshot exactly!
-    database.ref('products/' + batchId).set({
-        productName: prodName,
-        gtinCode: gtin,
-        expiryTimestamp: expiryDate,
-        safetyStatus: "AUTHORIZED",
-        cryptoSignature: digitalSignatureHash,
-
-        // --- SUPERVISOR METRICS AND WATERMARK ARTIFACTS ---
-        supplierName: supplier,
-        stockCount: parseInt(stock),
-        unitPrice: parseFloat(price),
-        isAltered: false,         // Default clean state asset tracking
-        alterationCount: 0,       // No update logs compiled yet
-        lastModifiedBy: firebase.auth().currentUser.email,
-        timestamp: new Date().toISOString()
-    }, function(error) {
-        if (error) {
-            alert("Sync error: " + error);
-        } else {
-            // Clear previous QR instance
-            document.getElementById("qrcode").innerHTML = "";
-            
-            // 7. CRITICAL ARCHITECTURE DESIGN: DYNAMIC QR CODE ROUTING LINK
-            // Instead of putting raw attributes into the image, we only encode the permanent 
-            // identity key pointers. This prevents the QR code from having to change if you edit info!
-            const combinedQrPayload = batchId + "|" + digitalSignatureHash;
-            
-            new QRCode(document.getElementById("qrcode"), {
-                text: combinedQrPayload,
-                width: 150,
-                height: 150,
-                colorDark: "#000000",
-                colorLight: "#ffffff",
-                correctLevel: QRCode.CorrectLevel.M
-            });
-
-            alert("Cryptographic data block generated and saved to Cloud ledger!");
-        }
-    });
-});
-       // =========================================================================
-// SUPERVISOR REQ: LIVE FETCH & ALTERATION ENGINE WITH WATERMARK INJECTION
-// =========================================================================
-
-// 1. FETCH CURRENT BATCH DATA FROM PRODUCTS PATH FOR ALTERATION
-document.getElementById('loadProductBtn').addEventListener('click', function() {
-    const batchId = document.getElementById('editBatchId').value.trim();
-    if (!batchId) {
-        alert("Please input a valid Target Batch ID first.");
-        return;
-    }
-
-    database.ref('products/' + batchId).once('value').then(function(snapshot) {
-        if (!snapshot.exists()) {
-            alert("No medical record matches this Batch ID in the database registry.");
-            return;
-        }
-        const data = snapshot.val();
-        
-        // Populate layout input parameters dynamically
-        document.getElementById('editStock').value = data.stockCount || 0;
-        document.getElementById('editPrice').value = data.unitPrice || 0.00;
-        
-        alert("Records retrieved for: " + (data.productName || "Product Module"));
-    }).catch(function(err) {
-        alert("Error accessing cloud node: " + err.message);
-    });
-});
-
-// 2. EXECUTE ATOMIC TRANSACTION UPDATE TO INJECT ALTERATION WATERMARKS
-document.getElementById('submitAlterationBtn').addEventListener('click', function() {
-    const batchId = document.getElementById('editBatchId').value.trim();
-    const newStock = document.getElementById('editStock').value.trim();
-    const newPrice = document.getElementById('editPrice').value.trim();
-
-    if (!batchId || !newStock || !newPrice) {
-        alert("All modification input parameters must be fully populated.");
-        return;
-    }
-
-    // Double Confirmation Manifest Checklist for altering records
-    const alterManifest = 
-        "⚠️ CRITICAL SECURITY WARNING: DATA ALTERATION PROTOCOL\n" +
-        "You are about to modify a signed cloud database ledger asset.\n" +
-        "-------------------------------------------------------\n" +
-        "📦 TARGET BATCH ID   : " + batchId + "\n" +
-        "📊 NEW STOCK CONFIG  : " + newStock + " Units\n" +
-        "💰 NEW UNIT PRICE    : RM " + parseFloat(newPrice).toFixed(2) + "\n" +
-        "-------------------------------------------------------\n" +
-        "An irreversible 'ALTERED' tracking watermark will be burned into this record.\n" +
-        "Do you authorize this modification?";
-
-    if (!confirm(alterManifest)) {
-        alert("Alteration operation canceled. Assets remain untouched.");
-        return;
-    }
-
-    const productRef = database.ref('products/' + batchId);
-    
-    productRef.once('value').then(function(snapshot) {
-        if (!snapshot.exists()) return;
-        
-        const existingData = snapshot.val();
-        // Calculate incremental counter metrics tracking
-        const currentCount = (existingData.alterationCount || 0) + 1; 
-
-        // Update the database parameters + Watermark Tags
-        return productRef.update({
-            stockCount: parseInt(newStock),
-            unitPrice: parseFloat(newPrice),
-            
-            // SUPERVISOR'S AUDIT TRAIL WATERMARKS
-            isAltered: true, 
-            alterationCount: currentCount,
-            lastAlteredBy: firebase.auth().currentUser.email,
-            lastAlteredTimestamp: new Date().toISOString()
-        });
-    }).then(function() {
-        alert("Ledger modified successfully. Security watermark has been injected!");
-        window.location.reload();
-    }).catch(function(error) {
-        alert("Security write execution failed: " + error.message);
-    });
-});
-
-// =========================================================================
-// REAL-TIME LEDGER MONITORING ENGINE (SECURE & ALIGNED VARIABLES)
-// =========================================================================
-
-database.ref('products').on('value', (snapshot) => {
-    const tableBody = document.getElementById('productsTableBody');
-    if (!tableBody) return;
-    
-    tableBody.innerHTML = ""; // Clear existing rows cleanly
-    const data = snapshot.val();
-    
-    if (!data) {
-        tableBody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-gray-400">No active products found in certified ledger database.</td></tr>`;
-        return;
-    }
-
-    // Loop through every product record in your Firebase node tree
-    Object.keys(data).forEach((productId) => {
-        const product = data[productId];
-        
-        // Explicitly map out variables to prevent any 'undefined' crashes inside row templates
-        const name = product.productName || "Unknown Asset";
-        const expiry = product.expiryTimestamp || product.expiryDate || "N/A";
-        const status = product.safetyStatus || "AUTHORIZED";
-        
-        const statusColor = status === "RECALLED" ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700";
-
-        // 1. Create a physical table row element programmatically
-        const row = document.createElement('tr');
-        row.className = "border-b border-gray-100 hover:bg-gray-50/70 transition-colors";
-
-        // 2. Inject the data layout cells (using productId explicitly for the Batch column)
-        row.innerHTML = `
-            <td class="py-3 px-4 font-semibold text-gray-800">${name}</td>
-            <td class="py-3 px-4 font-mono text-xs text-gray-600">${productId}</td>
-            <td class="py-3 px-4 text-gray-600">${expiry}</td>
-            <td class="py-3 px-4">
-                <span class="px-2 py-0.5 text-xs font-medium rounded-full ${statusColor}">${status}</span>
-            </td>
-            <td class="py-3 px-4 text-right dynamic-action-cell"></td>
-        `;
-
-        // 3. Create the action button element programmatically
-        const viewBtn = document.createElement('button');
-        viewBtn.type = "button";
-        viewBtn.className = "px-3 py-1 text-xs font-semibold bg-blue-50 text-blue-600 border border-blue-200 rounded hover:bg-blue-100 transition-all";
-        viewBtn.innerHTML = "🔍 View QR";
-
-        // 4. Securely bind the click handler directly using the active productId context loop scope
-        viewBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            rebuildQrView(productId, name);
-        });
-
-        // =========================================================================
-        // 🚨 PASTE THE NEW STATUS TOGGLE BUTTON LOGIC HERE
-        // =========================================================================
-        const statusBtn = document.createElement('button');
-        statusBtn.type = "button";
-        
-        if (status === "AUTHORIZED") {
-            statusBtn.className = "ml-2 px-3 py-1 text-xs font-semibold bg-red-50 text-red-600 border border-red-200 rounded hover:bg-red-100 transition-all";
-            statusBtn.innerHTML = "🚨 Flag Recall";
-        } else {
-            statusBtn.className = "ml-2 px-3 py-1 text-xs font-semibold bg-emerald-50 text-emerald-600 border border-emerald-200 rounded hover:bg-emerald-100 transition-all";
-            statusBtn.innerHTML = "✅ Re-Authorize";
-        }
-
-        statusBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const targetNewStatus = (status === "AUTHORIZED") ? "RECALLED" : "AUTHORIZED";
-            
-            database.ref(`products/${productId}`).update({
-                safetyStatus: targetNewStatus
-            }).then(() => {
-                console.log(`Batch security status successfully modified to: ${targetNewStatus}`);
-            }).catch((err) => {
-                console.error("Database permission writing error:", err);
-            });
-        });
-        // =========================================================================
-
-        // 5. Assemble everything back into the layout body DOM tree structures
-        const actionCell = row.querySelector('.dynamic-action-cell');
-        actionCell.appendChild(viewBtn);
-        actionCell.appendChild(statusBtn); // Appends the button to your actions column cleanly!
-        tableBody.appendChild(row);
-
-        // 5. Assemble everything back into the layout body DOM tree structures
-        row.querySelector('.dynamic-action-cell').appendChild(viewBtn);
-        tableBody.appendChild(row);
-    });
-});
-
-// Global helper function to dynamically regenerate the QR block anytime a row button is clicked
-window.rebuildQrView = function(batchId, productName) {
-    console.log("Initializing cryptographic QR generation matrix for:", batchId);
-
-    // 1. target the 'id=qrcode' div specifically located inside your sidebar container panel layout
-    let qrContainer = document.querySelector('div.flex-col div#qrcode') || document.getElementById('qrcode');
-    
-    if (!qrContainer) {
-        console.error("DOM Context Target Error: Could not resolve target layout frame wrapper container matching id='qrcode'.");
-        alert("Could not locate the 'Generated Product QR Label' sidebar component container.");
-        return;
-    }
-
-    // Wipe any hidden contents or placeholder configurations instantly
-    qrContainer.innerHTML = "";
-    
-    // Construct the direct deep-link parameter route pointing straight to your client gateway validation engine
-   const clientVerificationGatewayUrl = `${window.location.origin}/pims-tracker/patient.html?batch=${encodeURIComponent(batchId)}`;
-    
-    try {
-        // Fire the matrix compiler to draw the responsive slate pixels directly into the container view
-        new QRCode(qrContainer, {
-            text: clientVerificationGatewayUrl,
-            width: 128,
-            height: 128,
-            colorDark: "#1e293b", // Matches your professional slate panel layout typography accents
-            colorLight: "#ffffff",
-            correctLevel: QRCode.CorrectLevel.M
-        });
-        
-        console.log(`Successfully compiled security validation asset for ${productName}. Trace Target: ${clientVerificationGatewayUrl}`);
-    } catch (error) {
-        console.error("The native QRCode library script pipeline encountered a compilation freeze:", error);
-    }
-};
-    </script>
+    <script src="js/firebase-config.js"></script>
+    <script src="js/pims-core.js"></script>
+    <script src="js/admin.js"></script>
 </body>
 </html>

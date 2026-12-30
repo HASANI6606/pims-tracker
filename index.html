@@ -1,172 +1,107 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PIMS - Mobile Crypto-Scanner Client</title>
+    <title>PIMS — Mobile Crypto-Scanner Client</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <link rel="stylesheet" href="css/styles.css">
 </head>
-<body class="bg-slate-900 text-slate-100 font-sans min-h-screen flex flex-col items-center p-4">
+<body class="font-sans min-h-screen flex flex-col items-center p-4 antialiased">
 
-    <header class="w-full max-w-md my-4 text-center">
-        <h1 class="text-2xl font-bold text-emerald-400">PIMS Crypto-Scanner</h1>
-        <p class="text-xs text-slate-400 mt-1">Verifying cryptographic digital signatures against cloud data</p>
+    <header class="w-full max-w-md my-3 text-center">
+        <div class="flex justify-end mb-2">
+            <button id="themeToggleBtn" type="button" class="pims-card px-2.5 py-1 rounded-lg border text-xs cursor-pointer" title="Toggle Dark/Light Theme">
+                <span id="themeIcon">☀️</span>
+            </button>
+        </div>
+        <h1 class="text-2xl font-extrabold text-emerald-400 tracking-tight">PIMS Crypto-Scanner</h1>
+        <p class="text-xs pims-muted mt-1">Verify SHA-256 digital signatures &amp; live batch safety status</p>
+        <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+            <a href="patient.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">🩺 Patient Portal</a>
+            <a href="login.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">🔐 Admin Login</a>
+            <a href="history.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">📊 Audit Ledger</a>
+        </div>
     </header>
 
-    <main class="w-full max-w-md bg-slate-800 rounded-xl overflow-hidden shadow-2xl border border-slate-700 p-4">
-        <div id="reader" class="w-full bg-black rounded-lg" style="min-height: 250px;"></div>
-        
-        <button id="resetBtn" class="hidden mt-4 w-full bg-emerald-600 text-white font-bold p-3 rounded-lg hover:bg-emerald-700 transition">
-            Scan Another Product
+    <main class="w-full max-w-md pims-card rounded-2xl overflow-hidden shadow-2xl border p-4 space-y-4">
+        <div>
+            <label for="checkpointSelect" class="block text-[11px] font-semibold pims-muted mb-1">Active Verification Checkpoint</label>
+            <select id="checkpointSelect" class="pims-input w-full px-3 py-2 rounded-lg border text-xs">
+                <option value="UniMAP Health Centre Dispensary (Perlis)">UniMAP Health Centre Dispensary (Perlis)</option>
+                <option value="Main Distribution Warehouse (Kuala Lumpur)">Main Distribution Warehouse (Kuala Lumpur)</option>
+                <option value="Northern Region Transit Hub (Penang)">Northern Region Transit Hub (Penang)</option>
+                <option value="State General Hospital Ward Pharmacy">State General Hospital Ward Pharmacy</option>
+            </select>
+        </div>
+
+        <div id="reader" class="w-full bg-black rounded-lg overflow-hidden" style="min-height: 240px;"></div>
+        <div id="qrFileDecodeHost" class="hidden"></div>
+        <p id="scannerStatusBar" class="text-xs pims-muted text-center">Initializing QR scanner...</p>
+
+        <div class="flex gap-2">
+            <label for="qrFileInput" class="flex-1 text-center pims-sub hover:opacity-85 border rounded-lg py-2 px-3 text-xs font-semibold cursor-pointer transition">
+                🖼️ Upload QR Image
+            </label>
+            <input id="qrFileInput" type="file" accept="image/*" class="hidden">
+        </div>
+
+        <button id="resetBtn" type="button" class="hidden w-full bg-emerald-600 text-white font-bold p-3 rounded-lg hover:bg-emerald-500 transition cursor-pointer text-sm">
+            📷 Scan Another Product
         </button>
+
+        <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+            <label for="manualPayloadInput" class="block text-[11px] font-semibold pims-muted">Manual Batch ID or QR Payload Test</label>
+            <div class="flex gap-2">
+                <input id="manualPayloadInput" type="text" placeholder="e.g. AMX501 or AMX501|<sha256>" class="pims-input flex-1 px-3 py-2 rounded-lg border font-mono text-xs">
+                <button id="manualVerifyBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">
+                    Verify
+                </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-[11px]">
+                <button type="button" data-sample="AMX501" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 cursor-pointer">AMX501</button>
+                <button type="button" data-sample="AMX501|0000000000000000000000000000000000000000000000000000000000000000" class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 cursor-pointer">Bad Sig</button>
+                <button type="button" data-sample="UNKNOWN-001" class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 cursor-pointer">Unknown</button>
+            </div>
+        </div>
     </main>
 
-    <section id="resultCard" class="hidden w-full max-w-md mt-6 p-5 rounded-xl border shadow-xl transition-all">
-        <h2 id="statusTitle" class="text-xl font-bold mb-3"></h2>
-        
-        <div class="space-y-2 text-sm">
-            <p><span class="text-slate-400">Scanned Batch ID:</span> <span id="resBatch" class="font-mono font-bold"></span></p>
-            <p><span class="text-slate-400">Medication Name:</span> <span id="resName" class="font-semibold"></span></p>
-            <p><span class="text-slate-400">GTIN Code Bar:</span> <span id="resGtin" class="font-mono"></span></p>
-            <p><span class="text-slate-400">Expiration Date:</span> <span id="resExpiry" class="font-semibold"></span></p>
+    <section id="resultCard" class="hidden w-full max-w-md mt-5 p-5 rounded-2xl border shadow-xl transition-all">
+        <h2 id="statusTitle" class="text-xl font-bold"></h2>
+        <p id="statusDesc" class="text-xs opacity-85 mt-1 mb-3"></p>
+
+        <div id="scanWatermarkNotice" class="hidden mb-3 p-2.5 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-200 text-xs font-medium"></div>
+
+        <div class="space-y-2 text-sm border-t border-current/20 pt-3">
+            <p class="flex justify-between gap-2"><span class="opacity-75">Batch ID:</span> <span id="resBatch" class="font-mono font-bold text-right"></span></p>
+            <p class="flex justify-between gap-2"><span class="opacity-75">Medication:</span> <span id="resName" class="font-semibold text-right"></span></p>
+            <p class="flex justify-between gap-2"><span class="opacity-75">GTIN / Barcode:</span> <span id="resGtin" class="font-mono text-right"></span></p>
+            <p class="flex justify-between gap-2"><span class="opacity-75">Supplier:</span> <span id="resSupplier" class="text-right"></span></p>
+            <p class="flex justify-between gap-2"><span class="opacity-75">Expiration:</span> <span id="resExpiry" class="font-semibold text-right"></span></p>
+            <p class="text-xs opacity-75 pt-2 border-t border-current/20 flex justify-between gap-2">
+                <span>SHA-256 Digest:</span>
+                <span id="resDigest" class="font-mono"></span>
+            </p>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-current/20 text-right">
+            <a id="openPatientPortalLink" href="patient.html" class="hidden text-xs font-semibold underline hover:opacity-80">
+                Open Live Patient Portal View ↗
+            </a>
         </div>
     </section>
 
-   <script>
-        const firebaseConfig = {
-            apiKey: "AIzaSyBEC4xARqZ0CZSNLhlVLjid8UxuyY3E5KI",
-            authDomain: "pims-pharmaceutical.firebaseapp.com",
-            databaseURL: "https://pims-pharmaceutical-default-rtdb.asia-southeast1.firebasedatabase.app",
-            projectId: "pims-pharmaceutical",
-            storageBucket: "pims-pharmaceutical.firebasestorage.app",
-            messagingSenderId: "996269903404",
-            appId: "1:996269903404:web:9d257e2644f1a571ea4b89",
-            measurementId: "G-1BR530YXWK"
-        };
+    <footer class="mt-6 text-center text-[11px] pims-muted">
+        PIMS Pharmaceutical Authentication Network • UniMAP FYP II
+    </footer>
 
-        if (!firebase.apps.length) {
-            firebase.initializeApp(firebaseConfig);
-        }
-        const database = firebase.database();
-        const SYSTEM_SECRET_SALT = "UniMAP_FYP_Secret_2026";
-
-        const html5QrcodeScanner = new Html5QrcodeScanner("reader", { 
-            fps: 10, 
-            qrbox: { width: 220, height: 220 },
-            rememberLastUsedCamera: true
-        });
-
-        // Advanced Track & Trace Audit Logging Engine
-        function createAuditLog(batchId, statusText) {
-            const timestampString = new Date().toISOString();
-            const deviceMetadata = navigator.userAgent;
-            
-            // Array of simulated transit checkpoints to create a realistic supply chain history
-            const simulatedLocations = [
-                "Main Distribution Warehouse (Kuala Lumpur)",
-                "Northern Region Transit Hub (Penang)",
-                "UniMAP Health Centre Dispensary (Perlis)",
-                "State General Hospital Ward Pharmacy"
-            ];
-            
-            // Pick a random checkpoint location from the array to simulate moving stock
-            const assignedLocation = simulatedLocations[Math.floor(Math.random() * simulatedLocations.length)];
-
-            // Securely append this dynamic trace log directly to your cloud tree
-            database.ref('scan_logs').push({
-                scannedBatch: batchId,
-                verificationStatus: statusText,
-                eventTime: timestampString,
-                checkpointLocation: assignedLocation,
-                clientDevice: deviceMetadata
-            });
-        }
-
-        function onScanSuccess(decodedText, decodedResult) {
-            html5QrcodeScanner.clear();
-            document.getElementById('resetBtn').classList.remove('hidden');
-
-            const rawPayload = decodedText.trim();
-            let batchId = rawPayload;
-            let qrEmbeddedSignature = "";
-
-            if (rawPayload.includes("|")) {
-                const pieces = rawPayload.split("|");
-                batchId = pieces[0];
-                qrEmbeddedSignature = pieces[1];
-            }
-            
-            database.ref('products/' + batchId).once('value').then((snapshot) => {
-                const data = snapshot.val();
-                const card = document.getElementById('resultCard');
-                
-                card.classList.remove('hidden');
-                
-                if (data) {
-                    const dataToVerify = batchId + data.productName + data.gtinCode + data.expiryTimestamp + SYSTEM_SECRET_SALT;
-                    const computedDatabaseSignature = CryptoJS.SHA256(dataToVerify).toString();
-
-                    const today = new Date();
-                    today.setHours(0,0,0,0);
-                    const expiryDate = new Date(data.expiryTimestamp);
-
-                    if (qrEmbeddedSignature !== computedDatabaseSignature) {
-                        document.getElementById('statusTitle').innerText = "❌ FRAUD DETECTED: DATA TAMPERING";
-                        card.className = "w-full max-w-md mt-6 p-5 rounded-xl border bg-red-950/70 border-red-500 text-red-200 animate-bounce";
-                        
-                        createAuditLog(batchId, "CRITICAL_FRAUD_ALERT");
-                    
-                    } else if (data.safetyStatus === "RECALLED") {
-                        document.getElementById('statusTitle').innerText = "❌ CRITICAL: BATCH RECALLED";
-                        card.className = "w-full max-w-md mt-6 p-5 rounded-xl border bg-red-950/60 border-red-600 text-red-200 animate-pulse";
-                        
-                        createAuditLog(batchId, "BLOCKED_RECALLED_BATCH");
-                    
-                    } else if (today > expiryDate) {
-                        document.getElementById('statusTitle').innerText = "❌ EXPIRED: UNSAFE FOR USE";
-                        card.className = "w-full max-w-md mt-6 p-5 rounded-xl border bg-amber-950/60 border-amber-600 text-amber-200";
-                        
-                        createAuditLog(batchId, "BLOCKED_EXPIRED_BATCH");
-                    
-                    } else {
-                        document.getElementById('statusTitle').innerText = "✓ Crypto-Verified & Authentic";
-                        card.className = "w-full max-w-md mt-6 p-5 rounded-xl border bg-emerald-950/40 border-emerald-500 text-emerald-200";
-                        
-                        createAuditLog(batchId, "SUCCESSFUL_AUTHENTICATION");
-                    }
-                    
-                    document.getElementById('resBatch').innerText = batchId;
-                    document.getElementById('resName').innerText = data.productName;
-                    document.getElementById('resGtin').innerText = data.gtinCode;
-                    document.getElementById('resExpiry').innerText = data.expiryTimestamp;
-                    
-                } else {
-                    document.getElementById('statusTitle').innerText = "⚠ Warning: Unknown Batch File";
-                    card.className = "w-full max-w-md mt-6 p-5 rounded-xl border bg-rose-950/40 border-rose-500 text-rose-200";
-                    
-                    createAuditLog(batchId, "UNKNOWN_PRODUCT_WARNING");
-                    
-                    document.getElementById('resBatch').innerText = batchId;
-                    document.getElementById('resName').innerText = "NOT FOUND IN REGISTRY DATABASE";
-                    document.getElementById('resGtin').innerText = "UNKNOWN TRACE ELEMENT";
-                    document.getElementById('resExpiry').innerText = "N/A";
-                }
-            }).catch((err) => {
-                alert("Cloud tracking network log error: " + err.message);
-            });
-        }
-
-        html5QrcodeScanner.render(onScanSuccess);
-
-        document.getElementById('resetBtn').addEventListener('click', () => {
-            document.getElementById('resetBtn').classList.add('hidden');
-            document.getElementById('resultCard').classList.add('hidden');
-            html5QrcodeScanner.render(onScanSuccess);
-        });
-    </script>
+    <script src="js/firebase-config.js"></script>
+    <script src="js/pims-core.js"></script>
+    <script src="js/scanner.js"></script>
 </body>
 </html>
