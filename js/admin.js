@@ -1,0 +1,1104 @@
+/**
+ * PIMS — Pharmacist Administrative Workspace Controller (admin.html)
+ * Manages Batch Registration, 180x180 SHA-256 QR Studio, Registered Batches,
+ * Data Alteration Hub, Embedded Scanner, and Live Audit Ledger.
+ */
+(function () {
+    "use strict";
+
+    const { db, auth } = window.PIMS_FIREBASE;
+    const {
+        sanitizeKey,
+        getExpiryString,
+        computeSignature,
+        parseScanPayload,
+        createQrScannerConfig,
+        startJsQrWatch,
+        decodeQrImageFile,
+        evaluateExpiry,
+        evaluateBatchRecord,
+        classifyAuditStatus,
+        getSafetyStatusBadge,
+        isLocalEnvironment,
+        getSavedGatewayBaseUrl,
+        saveGatewayBaseUrl,
+        getPatientUrl,
+        initThemeToggle,
+        toast,
+        downloadCsv,
+        pushAuditLog,
+        enableBfcacheReload
+    } = window.PIMS;
+
+    initThemeToggle("themeToggleBtn");
+    enableBfcacheReload();
+
+    let latestProductsCache = {};
+    let cachedLogs = [];
+    let latestAuditExportRows = [];
+    let currentUserRole = null;
+    let listenersStarted = false;
+    let activeView = "studio";
+    let activeBatchStatusFilter = "ALL";
+    let activeLogFilter = "ALL";
+    let qrScannerInstance = null;
+    let stopAdminJsQrWatcher = null;
+    let isHandlingAdminScan = false;
+
+    // Tracks the currently displayed QR asset (fixes download/print filename mismatch)
+    let currentQrAsset = {
+        batchId: "",
+        productName: "",
+        gtinCode: "",
+        expiryDate: "",
+        sig: "",
+        url: ""
+    };
+
+    const viewTitles = {
+        studio: "Inventory & QR Studio",
+        batches: "Registered Batches",
+        alteration: "Data Alteration Hub",
+        scanner: "Scanner & Verification",
+        ledger: "Audit Ledger"
+    };
+
+    function isAdmin() {
+        return currentUserRole === "ADMIN";
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Gateway Base URL Config (solves VS Code Live Server -> Mobile Scan)
+    // -------------------------------------------------------------------------
+    const gatewayUrlInput = document.getElementById("gatewayUrlInput");
+    const saveGatewayBtn = document.getElementById("saveGatewayBtn");
+    const localEnvWarning = document.getElementById("localEnvWarning");
+
+    function refreshGatewayWarning() {
+        if (!localEnvWarning) return;
+        const needsPublicUrl = isLocalEnvironment() && !getSavedGatewayBaseUrl();
+        localEnvWarning.classList.toggle("hidden", !needsPublicUrl);
+    }
+
+    if (gatewayUrlInput) {
+        gatewayUrlInput.value = getSavedGatewayBaseUrl();
+        refreshGatewayWarning();
+    }
+
+    if (saveGatewayBtn && gatewayUrlInput) {
+        saveGatewayBtn.addEventListener("click", () => {
+            const saved = saveGatewayBaseUrl(gatewayUrlInput.value);
+            refreshGatewayWarning();
+            if (saved) {
+                toast("Public Gateway URL saved for QR links.", "success");
+            } else {
+                toast("Cleared custom URL; QR links will use current host.", "info");
+            }
+            // Re-render current QR if one is displayed
+            if (currentQrAsset.batchId) {
+                drawQr(
+                    currentQrAsset.batchId,
+                    currentQrAsset.productName,
+                    currentQrAsset.gtinCode,
+                    currentQrAsset.expiryDate,
+                    currentQrAsset.sig
+                );
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Dynamic 180x180 QR Compilation (Thesis Section 3.4.1)
+    // -------------------------------------------------------------------------
+    function drawQr(batchId, productName, gtinCode, expiryDate, sig) {
+        const el = document.getElementById("qrcode");
+        const cap = document.getElementById("qrCaptionLabel");
+        const compileBadge = document.getElementById("qrCompileTime");
+        const link = document.getElementById("qrPatientLink");
+        const dlBtn = document.getElementById("downloadQrBtn");
+        const printBtn = document.getElementById("printQrBtn");
+        const copyBtn = document.getElementById("copyQrLinkBtn");
+        if (!el) return;
+
+        const targetUrl = getPatientUrl(batchId, sig);
+        const startTs = performance.now();
+
+        el.innerHTML = "";
+        new QRCode(el, {
+            text: targetUrl,
+            width: 180,
+            height: 180,
+            colorDark: "#000000",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.M
+        });
+
+        const compileMs = Math.max(1, Math.round(performance.now() - startTs));
+
+        currentQrAsset = {
+            batchId,
+            productName: productName || "Pharmaceutical Asset",
+            gtinCode: gtinCode || "N/A",
+            expiryDate: expiryDate || "N/A",
+            sig: sig || "",
+            url: targetUrl
+        };
+
+        if (cap) cap.textContent = `${batchId} • ${currentQrAsset.productName}`;
+        const urlPreview = document.getElementById("qrEncodedUrlPreview");
+        if (urlPreview) {
+            urlPreview.textContent = targetUrl;
+            urlPreview.classList.remove("hidden");
+        }
+        const localhostAlert = document.getElementById("qrLocalhostAlert");
+        if (localhostAlert) {
+            const isUnreachableOnPhone = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)|^file:\/\//i.test(targetUrl);
+            localhostAlert.classList.toggle("hidden", !isUnreachableOnPhone);
+        }
+        if (compileBadge) {
+            compileBadge.textContent = `Compiled 180×180px QR in ${compileMs} ms • SHA-256 Signed`;
+            compileBadge.classList.remove("hidden");
+        }
+        if (link) {
+            link.href = targetUrl;
+            link.classList.remove("hidden");
+        }
+        if (dlBtn) dlBtn.classList.remove("hidden");
+        if (printBtn) printBtn.classList.remove("hidden");
+        if (copyBtn) copyBtn.classList.remove("hidden");
+
+        // Sync hidden print label template
+        const printName = document.getElementById("printLabelName");
+        const printBatch = document.getElementById("printLabelBatch");
+        const printMeta = document.getElementById("printLabelMeta");
+        const printQrSlot = document.getElementById("printLabelQr");
+        if (printName) printName.textContent = currentQrAsset.productName;
+        if (printBatch) printBatch.textContent = `BATCH: ${batchId}`;
+        if (printMeta) printMeta.textContent = `EXP: ${currentQrAsset.expiryDate}  |  GTIN: ${currentQrAsset.gtinCode}`;
+        if (printQrSlot) {
+            printQrSlot.innerHTML = "";
+            new QRCode(printQrSlot, {
+                text: targetUrl,
+                width: 180,
+                height: 180,
+                colorDark: "#000000",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+    }
+
+    document.getElementById("downloadQrBtn").addEventListener("click", () => {
+        const srcCanvas = document.querySelector("#qrcode canvas");
+        if (!srcCanvas) {
+            toast("Generate or select a batch QR first.", "warning");
+            return;
+        }
+        // Bake a 32px ISO white quiet zone into the PNG so dark-mode phone screens scan cleanly
+        const pad = 32;
+        const out = document.createElement("canvas");
+        out.width = srcCanvas.width + pad * 2;
+        out.height = srcCanvas.height + pad * 2;
+        const ctx = out.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(srcCanvas, pad, pad);
+
+        const a = document.createElement("a");
+        a.href = out.toDataURL("image/png");
+        a.download = `${currentQrAsset.batchId || "pims_qr"}.png`;
+        a.click();
+        toast(`Saved ${currentQrAsset.batchId || "pims_qr"}.png (with white quiet zone)`, "success");
+    });
+
+    document.getElementById("printQrBtn").addEventListener("click", () => {
+        if (!currentQrAsset.batchId) {
+            toast("Generate or select a batch QR first.", "warning");
+            return;
+        }
+        window.print();
+    });
+
+    document.getElementById("copyQrLinkBtn").addEventListener("click", () => {
+        if (!currentQrAsset.url) return;
+        navigator.clipboard.writeText(currentQrAsset.url)
+            .then(() => toast("Patient verification link copied!", "success"))
+            .catch(() => toast("Copy failed — right-click Open Link instead.", "warning"));
+    });
+
+    // -------------------------------------------------------------------------
+    // Safety Status Mutation (3-State: AUTHORIZED / RECALLED / TAMPERED)
+    // -------------------------------------------------------------------------
+    function updateBatchSafetyStatus(batchId, nextStatus) {
+        const currentUser = auth.currentUser;
+        if (!currentUser || !isAdmin()) {
+            toast("Only administrators can modify batch safety status.", "error");
+            return;
+        }
+        const record = latestProductsCache[batchId] || {};
+        const actor = currentUser.email || currentUser.uid;
+
+        db.ref("products/" + batchId).update({
+            safetyStatus: nextStatus,
+            lastModifiedBy: actor,
+            timestamp: new Date().toISOString()
+        }).then(() => {
+            return pushAuditLog(db, {
+                scannedBatch: batchId,
+                medicationName: record.productName || "",
+                verificationStatus: `STATUS_${nextStatus}`,
+                checkpointLocation: `Admin Safety Control (${actor})`
+            });
+        }).then(() => {
+            toast(`Batch ${batchId} updated to ${nextStatus}`, nextStatus === "AUTHORIZED" ? "success" : "warning");
+        }).catch((err) => {
+            toast("Failed to update status: " + err.message, "error");
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Permanent Batch Deletion with Audit Log
+    // -------------------------------------------------------------------------
+    function deleteBatchWithAudit(batchId, sourceLabel) {
+        const currentUser = auth.currentUser;
+        if (!currentUser || !isAdmin()) {
+            toast("Access Denied: Only administrators can delete batches.", "error");
+            return;
+        }
+        const cleanId = sanitizeKey(batchId);
+        if (!cleanId) {
+            toast("Please enter a valid Batch ID.", "warning");
+            return;
+        }
+
+        const record = latestProductsCache[cleanId];
+        const medName = record && record.productName ? record.productName : "Unknown Asset";
+
+        const confirmed = confirm(
+            "PERMANENTLY DELETE BATCH?\n\n" +
+            `Batch ID : ${cleanId}\n` +
+            `Medicine : ${medName}\n\n` +
+            "This action will be recorded in the Audit Ledger."
+        );
+        if (!confirmed) return;
+
+        const actor = currentUser.email || currentUser.uid;
+
+        db.ref("products/" + cleanId).remove()
+            .then(() => pushAuditLog(db, {
+                scannedBatch: cleanId,
+                medicationName: medName,
+                verificationStatus: "DELETED_BY_ADMIN",
+                checkpointLocation: `${sourceLabel} (${actor})`,
+                extra: { action: "DELETE_BATCH", deletedBy: actor }
+            }))
+            .then(() => {
+                if (document.getElementById("editBatchId").value.trim() === cleanId) {
+                    clearAlterationForm();
+                }
+                toast(`Batch ${cleanId} deleted and logged.`, "info");
+            })
+            .catch((err) => toast("Delete error: " + err.message, "error"));
+    }
+
+    // -------------------------------------------------------------------------
+    // Inventory Analytics KPIs + Registered Batches Table
+    // -------------------------------------------------------------------------
+    function updateInventoryKpis(data) {
+        const keys = data ? Object.keys(data) : [];
+        let authorized = 0;
+        let flagged = 0;
+        let expiringSoonOrExpired = 0;
+        let lowStock = 0;
+        let totalValue = 0;
+
+        keys.forEach((id) => {
+            const p = data[id] || {};
+            const st = String(p.safetyStatus || "AUTHORIZED").toUpperCase();
+            if (st === "AUTHORIZED") authorized++;
+            else flagged++;
+
+            const expInfo = evaluateExpiry(getExpiryString(p));
+            if (expInfo.isExpired || expInfo.isExpiringSoon) expiringSoonOrExpired++;
+
+            const stock = Number(p.stockCount || 0);
+            const price = Number(p.unitPrice || 0);
+            if (stock <= 20) lowStock++;
+            if (!Number.isNaN(stock) && !Number.isNaN(price)) {
+                totalValue += stock * price;
+            }
+        });
+
+        const setTxt = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = val;
+        };
+
+        setTxt("kpiTotalBatches", keys.length);
+        setTxt("kpiAuthorizedBatches", authorized);
+        setTxt("kpiFlaggedBatches", flagged);
+        setTxt("kpiExpiringBatches", expiringSoonOrExpired);
+        setTxt("kpiLowStockBatches", lowStock);
+        setTxt("kpiInventoryValue", `RM ${totalValue.toFixed(2)}`);
+    }
+
+    function renderBatchesTable(data) {
+        updateInventoryKpis(data);
+
+        const tbody = document.getElementById("productsTableBody");
+        if (!tbody) return;
+        tbody.innerHTML = "";
+
+        const filterQ = (document.getElementById("batchFilterInput")?.value || "").trim().toLowerCase();
+        const keys = data ? Object.keys(data).filter((id) => {
+            const p = data[id] || {};
+            const status = String(p.safetyStatus || "AUTHORIZED").toUpperCase();
+            const expInfo = evaluateExpiry(getExpiryString(p));
+
+            if (activeBatchStatusFilter === "EXPIRED") {
+                if (!expInfo.isExpired) return false;
+            } else if (activeBatchStatusFilter !== "ALL" && status !== activeBatchStatusFilter) {
+                return false;
+            }
+
+            if (!filterQ) return true;
+            return `${id} ${p.productName || ""} ${p.supplierName || ""} ${p.gtinCode || ""} ${status}`
+                .toLowerCase()
+                .includes(filterQ);
+        }) : [];
+
+        if (!keys.length) {
+            tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center pims-muted italic">No matching pharmaceutical batches found.</td></tr>';
+            return;
+        }
+
+        keys.forEach((id) => {
+            const p = data[id] || {};
+            const name = p.productName || "Unknown Asset";
+            const supplier = p.supplierName || "—";
+            const exp = getExpiryString(p);
+            const expInfo = evaluateExpiry(exp);
+            const stock = p.stockCount ?? "—";
+            const price = p.unitPrice !== undefined ? `RM ${Number(p.unitPrice).toFixed(2)}` : "—";
+            const badge = getSafetyStatusBadge(p.safetyStatus);
+
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-slate-500/5 transition";
+
+            // Col 1: Medication & Supplier
+            const tdMed = document.createElement("td");
+            tdMed.className = "py-3.5 px-4";
+            const medTitle = document.createElement("div");
+            medTitle.className = "font-semibold";
+            medTitle.textContent = name;
+            const medSub = document.createElement("div");
+            medSub.className = "text-[11px] pims-muted";
+            medSub.textContent = supplier;
+            tdMed.appendChild(medTitle);
+            tdMed.appendChild(medSub);
+
+            // Col 2: Batch ID + Altered Badge
+            const tdBatch = document.createElement("td");
+            tdBatch.className = "py-3.5 px-4 font-mono text-xs";
+            const batchSpan = document.createElement("span");
+            batchSpan.textContent = id;
+            tdBatch.appendChild(batchSpan);
+            if (p.isAltered) {
+                const wm = document.createElement("span");
+                wm.className = "ml-1.5 px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-400 border border-amber-500/40";
+                wm.textContent = `⚠️×${p.alterationCount || 1}`;
+                tdBatch.appendChild(wm);
+            }
+
+            // Col 3: Stock & Price
+            const tdInv = document.createElement("td");
+            tdInv.className = "py-3.5 px-4 text-xs";
+            const stockLine = document.createElement("div");
+            stockLine.className = Number(stock) <= 20 ? "font-bold text-amber-400" : "font-medium";
+            stockLine.textContent = `${stock} units`;
+            const priceLine = document.createElement("div");
+            priceLine.className = "pims-muted";
+            priceLine.textContent = price;
+            tdInv.appendChild(stockLine);
+            tdInv.appendChild(priceLine);
+
+            // Col 4: Expiration
+            const tdExp = document.createElement("td");
+            tdExp.className = "py-3.5 px-4 text-xs whitespace-nowrap";
+            const expLine = document.createElement("div");
+            expLine.textContent = exp;
+            if (expInfo.isExpired) {
+                expLine.className = "font-bold text-rose-400";
+                const tag = document.createElement("div");
+                tag.className = "text-[10px] text-rose-400";
+                tag.textContent = `Expired ${Math.abs(expInfo.daysRemaining)}d ago`;
+                tdExp.appendChild(expLine);
+                tdExp.appendChild(tag);
+            } else if (expInfo.isExpiringSoon) {
+                expLine.className = "font-semibold text-amber-400";
+                const tag = document.createElement("div");
+                tag.className = "text-[10px] text-amber-400";
+                tag.textContent = `${expInfo.daysRemaining}d remaining`;
+                tdExp.appendChild(expLine);
+                tdExp.appendChild(tag);
+            } else {
+                tdExp.appendChild(expLine);
+            }
+
+            // Col 5: Safety Status Pill
+            const tdStatus = document.createElement("td");
+            tdStatus.className = "py-3.5 px-4";
+            const statusPill = document.createElement("span");
+            statusPill.className = `inline-block px-2.5 py-0.5 text-xs rounded-full ${badge.className}`;
+            statusPill.textContent = badge.status;
+            tdStatus.appendChild(statusPill);
+
+            // Col 6: Actions
+            const tdActions = document.createElement("td");
+            tdActions.className = "py-3.5 px-4 text-right whitespace-nowrap space-x-1.5";
+
+            const viewBtn = document.createElement("button");
+            viewBtn.type = "button";
+            viewBtn.className = "px-2.5 py-1 text-xs font-semibold rounded bg-blue-950/80 text-blue-300 border border-blue-800/60 hover:bg-blue-900 cursor-pointer";
+            viewBtn.textContent = "QR";
+            viewBtn.title = "View & Print QR Label";
+            viewBtn.addEventListener("click", () => {
+                const rec = latestProductsCache[id] || {};
+                drawQr(id, rec.productName, rec.gtinCode, getExpiryString(rec), rec.cryptoSignature || "");
+                switchView("studio");
+            });
+
+            // 3-State Safety Selector (AUTHORIZED / RECALLED / TAMPERED)
+            const statusSelect = document.createElement("select");
+            statusSelect.className = "pims-input px-2 py-1 text-xs rounded border cursor-pointer";
+            statusSelect.title = "Change Safety Status";
+            ["AUTHORIZED", "RECALLED", "TAMPERED"].forEach((optVal) => {
+                const opt = document.createElement("option");
+                opt.value = optVal;
+                opt.textContent = optVal;
+                if (badge.status === optVal) opt.selected = true;
+                statusSelect.appendChild(opt);
+            });
+            statusSelect.addEventListener("change", () => {
+                updateBatchSafetyStatus(id, statusSelect.value);
+            });
+
+            const alterBtn = document.createElement("button");
+            alterBtn.type = "button";
+            alterBtn.className = "px-2.5 py-1 text-xs font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-800/60 hover:bg-amber-900 cursor-pointer";
+            alterBtn.textContent = "Alter";
+            alterBtn.addEventListener("click", () => {
+                document.getElementById("editBatchId").value = id;
+                loadProductForAlteration(id);
+                switchView("alteration");
+            });
+
+            tdActions.appendChild(viewBtn);
+            tdActions.appendChild(statusSelect);
+            tdActions.appendChild(alterBtn);
+
+            if (isAdmin()) {
+                const deleteBtn = document.createElement("button");
+                deleteBtn.type = "button";
+                deleteBtn.className = "px-2.5 py-1 text-xs font-semibold rounded bg-rose-950/90 text-rose-300 border border-rose-700/70 hover:bg-rose-900 cursor-pointer";
+                deleteBtn.textContent = "🗑️";
+                deleteBtn.title = "Delete Batch (Admin)";
+                deleteBtn.addEventListener("click", () => deleteBatchWithAudit(id, "Registered Batches"));
+                tdActions.appendChild(deleteBtn);
+            }
+
+            tr.appendChild(tdMed);
+            tr.appendChild(tdBatch);
+            tr.appendChild(tdInv);
+            tr.appendChild(tdExp);
+            tr.appendChild(tdStatus);
+            tr.appendChild(tdActions);
+            tbody.appendChild(tr);
+        });
+    }
+
+    document.getElementById("batchFilterInput").addEventListener("input", () => renderBatchesTable(latestProductsCache));
+
+    document.querySelectorAll(".batch-flt").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            activeBatchStatusFilter = btn.dataset.batchFlt;
+            document.querySelectorAll(".batch-flt").forEach((b) => {
+                b.className = b.dataset.batchFlt === activeBatchStatusFilter
+                    ? "batch-flt px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer"
+                    : "batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer";
+            });
+            renderBatchesTable(latestProductsCache);
+        });
+    });
+
+    // -------------------------------------------------------------------------
+    // Sidebar View Navigation (cleanly stops camera when leaving Scanner view)
+    // -------------------------------------------------------------------------
+    function setAdminScannerStatus(msg, tone) {
+        const bar = document.getElementById("adminScannerStatusBar");
+        if (!bar) return;
+        const tones = {
+            ready: "text-emerald-400",
+            busy: "text-blue-400",
+            warn: "text-amber-400",
+            error: "text-rose-400"
+        };
+        bar.className = `text-xs font-medium text-center ${tones[tone] || "pims-muted"}`;
+        bar.textContent = msg;
+    }
+
+    function stopEmbeddedScanner() {
+        isHandlingAdminScan = false;
+        if (stopAdminJsQrWatcher) {
+            stopAdminJsQrWatcher();
+            stopAdminJsQrWatcher = null;
+        }
+        if (qrScannerInstance) {
+            const inst = qrScannerInstance;
+            qrScannerInstance = null;
+            inst.clear().catch(() => {});
+        }
+    }
+
+    function startEmbeddedScanner() {
+        stopEmbeddedScanner();
+        if (typeof Html5QrcodeScanner === "undefined") return;
+
+        if (!window.isSecureContext) {
+            setAdminScannerStatus("⚠️ Camera requires HTTPS or localhost. Use Upload QR Image or Manual Input below.", "warn");
+        } else {
+            setAdminScannerStatus("📷 Ready — supports normal, inverted (dark mode), and mirrored webcams.", "ready");
+        }
+
+        const readerEl = document.getElementById("reader");
+        if (readerEl) readerEl.innerHTML = "";
+
+        const onDecoded = (decodedText) => {
+            if (isHandlingAdminScan) return;
+            isHandlingAdminScan = true;
+            if (stopAdminJsQrWatcher) {
+                stopAdminJsQrWatcher();
+                stopAdminJsQrWatcher = null;
+            }
+            handleEmbeddedScan(decodedText, true);
+        };
+
+        try {
+            qrScannerInstance = new Html5QrcodeScanner("reader", createQrScannerConfig(), false);
+            qrScannerInstance.render(onDecoded, () => {});
+            stopAdminJsQrWatcher = startJsQrWatch("reader", onDecoded);
+        } catch (err) {
+            console.warn("Embedded scanner init failed:", err);
+            setAdminScannerStatus("Camera init error: " + err.message, "error");
+        }
+    }
+
+    function switchView(viewName) {
+        if (activeView === "scanner" && viewName !== "scanner") {
+            stopEmbeddedScanner();
+        }
+        activeView = viewName;
+
+        document.querySelectorAll(".view-section").forEach((sec) => sec.classList.add("hidden"));
+        const target = document.getElementById("view-" + viewName);
+        if (target) target.classList.remove("hidden");
+
+        document.querySelectorAll(".nav-btn").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.view === viewName);
+        });
+
+        const topbarTitle = document.getElementById("topbarTitle");
+        if (topbarTitle) topbarTitle.textContent = viewTitles[viewName] || "PIMS Workspace";
+
+        if (viewName === "scanner") {
+            startEmbeddedScanner();
+        }
+    }
+
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+        btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+
+    // -------------------------------------------------------------------------
+    // Batch Registration Form (writes BOTH expiryDate & expiryTimestamp)
+    // -------------------------------------------------------------------------
+    document.getElementById("productForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const currentUser = auth.currentUser;
+        if (!currentUser || !isAdmin()) return window.location.replace("login.html");
+
+        const batchId = sanitizeKey(document.getElementById("batchId").value);
+        const prodName = document.getElementById("prodName").value.trim();
+        const gtin = document.getElementById("gtin").value.trim();
+        const expiryDate = document.getElementById("expiryDate").value;
+        const supplier = document.getElementById("supplierInput").value.trim();
+        const stock = parseInt(document.getElementById("stockInput").value, 10);
+        const price = parseFloat(document.getElementById("priceInput").value);
+
+        if (!batchId || !prodName || !gtin || !expiryDate || !supplier || Number.isNaN(stock) || Number.isNaN(price)) {
+            toast("Please fill in all fields accurately.", "warning");
+            return;
+        }
+
+        const manifest =
+            "CONFIRM BATCH REGISTRATION\n\n" +
+            `Batch ID : ${batchId}\n` +
+            `Medicine : ${prodName}\n` +
+            `GTIN     : ${gtin}\n` +
+            `Expiry   : ${expiryDate}\n` +
+            `Supplier : ${supplier}\n` +
+            `Stock    : ${stock} Units\n` +
+            `Price    : RM ${price.toFixed(2)}`;
+
+        if (!confirm(manifest)) return;
+
+        const sig = computeSignature(batchId, prodName, gtin, expiryDate);
+        const nowIso = new Date().toISOString();
+
+        db.ref("products/" + batchId).set({
+            productId: batchId,
+            productName: prodName,
+            gtinCode: gtin,
+            expiryDate: expiryDate,
+            expiryTimestamp: expiryDate,
+            safetyStatus: "AUTHORIZED",
+            cryptoSignature: sig,
+            supplierName: supplier,
+            stockCount: stock,
+            unitPrice: price,
+            isAltered: false,
+            alterationCount: 0,
+            lastModifiedBy: currentUser.email || currentUser.uid,
+            timestamp: nowIso
+        }, (err) => {
+            if (err) {
+                toast("Cloud sync error: " + err.message, "error");
+            } else {
+                drawQr(batchId, prodName, gtin, expiryDate, sig);
+                toast(`Batch ${batchId} signed & synced to Firebase!`, "success");
+            }
+        });
+    });
+
+    // -------------------------------------------------------------------------
+    // Data Alteration Hub
+    // -------------------------------------------------------------------------
+    function clearAlterationForm() {
+        document.getElementById("editBatchId").value = "";
+        document.getElementById("editStock").value = "";
+        document.getElementById("editPrice").value = "";
+        const preview = document.getElementById("alterationBatchPreview");
+        if (preview) preview.classList.add("hidden");
+    }
+
+    function loadProductForAlteration(rawId) {
+        const batchId = sanitizeKey(rawId || document.getElementById("editBatchId").value);
+        if (!batchId) {
+            toast("Enter a Target Batch ID first.", "warning");
+            return;
+        }
+        db.ref("products/" + batchId).once("value").then((snap) => {
+            if (!snap.exists()) {
+                toast(`No batch found matching "${batchId}".`, "error");
+                return;
+            }
+            const d = snap.val();
+            document.getElementById("editStock").value = d.stockCount ?? 0;
+            document.getElementById("editPrice").value = d.unitPrice ?? 0;
+
+            const preview = document.getElementById("alterationBatchPreview");
+            if (preview) {
+                preview.classList.remove("hidden");
+                preview.textContent = `Loaded: ${d.productName || batchId} • Expiry: ${getExpiryString(d)} • Status: ${d.safetyStatus || "AUTHORIZED"} • Prior Alterations: ${d.alterationCount || 0}`;
+            }
+            toast(`Loaded batch ${batchId}`, "info");
+        }).catch((err) => toast("Fetch error: " + err.message, "error"));
+    }
+
+    document.getElementById("loadProductBtn").addEventListener("click", () => loadProductForAlteration());
+
+    document.getElementById("submitAlterationBtn").addEventListener("click", () => {
+        const currentUser = auth.currentUser;
+        if (!currentUser || !isAdmin()) return;
+
+        const batchId = sanitizeKey(document.getElementById("editBatchId").value);
+        const newStock = parseInt(document.getElementById("editStock").value, 10);
+        const newPrice = parseFloat(document.getElementById("editPrice").value);
+
+        if (!batchId || Number.isNaN(newStock) || Number.isNaN(newPrice)) {
+            toast("Enter a valid Batch ID, stock quantity, and unit price.", "warning");
+            return;
+        }
+        if (!confirm(`Apply alteration watermark to ${batchId}?\nNew Stock: ${newStock} units\nNew Price: RM ${newPrice.toFixed(2)}`)) {
+            return;
+        }
+
+        const actor = currentUser.email || currentUser.uid;
+        const ref = db.ref("products/" + batchId);
+
+        ref.once("value").then((snap) => {
+            if (!snap.exists()) throw new Error("Batch not found.");
+            const cur = snap.val();
+            return ref.update({
+                stockCount: newStock,
+                unitPrice: newPrice,
+                isAltered: true,
+                alterationCount: (cur.alterationCount || 0) + 1,
+                lastAlteredBy: actor,
+                lastAlteredTimestamp: new Date().toISOString()
+            }).then(() => cur);
+        }).then((cur) => {
+            return pushAuditLog(db, {
+                scannedBatch: batchId,
+                medicationName: cur.productName || "",
+                verificationStatus: "STATUS_ALTERED_WATERMARK",
+                checkpointLocation: `Data Alteration Hub (${actor})`
+            });
+        }).then(() => {
+            toast(`Alteration watermark applied to ${batchId}!`, "warning");
+            loadProductForAlteration(batchId);
+        }).catch((err) => toast("Alteration error: " + err.message, "error"));
+    });
+
+    document.getElementById("deleteAlterationBtn").addEventListener("click", () => {
+        deleteBatchWithAudit(document.getElementById("editBatchId").value, "Data Alteration Hub");
+    });
+
+    // -------------------------------------------------------------------------
+    // Embedded Scanner (Now checks Expiry + Logs to Audit Ledger + Manual Test)
+    // -------------------------------------------------------------------------
+    function handleEmbeddedScan(decodedText, fromCamera) {
+        if (fromCamera && qrScannerInstance) {
+            const inst = qrScannerInstance;
+            qrScannerInstance = null;
+            inst.clear().catch(() => {});
+            document.getElementById("resetScanBtn").classList.remove("hidden");
+        }
+
+        const parsed = parseScanPayload(decodedText);
+        if (!parsed.batchId) {
+            isHandlingAdminScan = false;
+            setAdminScannerStatus("⚠️ QR detected, but no Batch ID found inside.", "warn");
+            toast("Invalid QR or Batch ID payload.", "warning");
+            return;
+        }
+
+        setAdminScannerStatus(`⚡ Decoded "${parsed.batchId}" — checking Firebase...`, "busy");
+        toast(`QR Detected: ${parsed.batchId}`, "info");
+
+        db.ref("products/" + parsed.batchId).once("value").then((snap) => {
+            const d = snap.val();
+            const result = evaluateBatchRecord(parsed.batchId, d, parsed.sig);
+
+            document.getElementById("scanPlaceholder").classList.add("hidden");
+            document.getElementById("scanResultBody").classList.remove("hidden");
+
+            const titleEl = document.getElementById("scanStatusTitle");
+            const descEl = document.getElementById("scanStatusDesc");
+
+            const map = {
+                AUTHORIZED: ["✓ Crypto-Verified & Authentic", "text-xl font-bold text-emerald-400", "SHA-256 signature valid, batch authorized and unexpired."],
+                RECALLED: ["🚨 CRITICAL: Batch Recalled", "text-xl font-bold text-rose-400", "Active safety recall — do not dispense or consume."],
+                TAMPERED: ["⚠️ Fraud / Tampered Alert", "text-xl font-bold text-amber-400", result.signatureMismatch ? "SHA-256 cryptographic signature mismatch!" : "Batch flagged TAMPERED in registry."],
+                EXPIRED: ["✕ Product Expired", "text-xl font-bold text-amber-400", `Batch expired on ${result.expiryStr}. Unsafe for dispensing.`],
+                UNKNOWN: ["🚨 Unknown / Counterfeit Batch", "text-xl font-bold text-rose-400", "Batch not found in certified production ledger."]
+            };
+
+            const [t, cls, desc] = map[result.outcome] || map.UNKNOWN;
+            titleEl.textContent = t;
+            titleEl.className = cls;
+            descEl.textContent = desc;
+
+            document.getElementById("scanResBatch").textContent = parsed.batchId;
+            document.getElementById("scanResName").textContent = d ? (d.productName || "N/A") : "N/A";
+            document.getElementById("scanResGtin").textContent = d ? (d.gtinCode || "N/A") : "N/A";
+            document.getElementById("scanResExpiry").textContent = result.expiryStr;
+
+            setAdminScannerStatus(`✓ Verified ${parsed.batchId} (${result.outcome})`, "ready");
+            const resultCardEl = document.getElementById("scanResultCard");
+            if (resultCardEl) resultCardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+            const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
+            pushAuditLog(db, {
+                scannedBatch: parsed.batchId,
+                medicationName: d ? (d.productName || "") : "",
+                verificationStatus: result.logStatus,
+                checkpointLocation: `Admin Scanner (${actor})`
+            });
+        }).catch((err) => {
+            isHandlingAdminScan = false;
+            setAdminScannerStatus("Scan lookup error: " + err.message, "error");
+            toast("Scan lookup error: " + err.message, "error");
+        });
+    }
+
+    document.getElementById("resetScanBtn").addEventListener("click", () => {
+        document.getElementById("resetScanBtn").classList.add("hidden");
+        document.getElementById("scanResultBody").classList.add("hidden");
+        document.getElementById("scanPlaceholder").classList.remove("hidden");
+        stopEmbeddedScanner();
+        startEmbeddedScanner();
+    });
+
+    const adminQrFileInput = document.getElementById("adminQrFileInput");
+    if (adminQrFileInput) {
+        adminQrFileInput.addEventListener("change", (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            setAdminScannerStatus("🖼️ Decoding uploaded QR image...", "busy");
+            decodeQrImageFile(file)
+                .then((decodedText) => {
+                    handleEmbeddedScan(decodedText, false);
+                })
+                .catch(() => {
+                    if (typeof Html5Qrcode === "undefined") {
+                        setAdminScannerStatus("⚠️ No readable QR code found in image.", "warn");
+                        toast("Could not decode QR from that image.", "warning");
+                        return;
+                    }
+                    const fileScanner = new Html5Qrcode("adminQrFileDecodeHost");
+                    fileScanner.scanFile(file, false)
+                        .then((decodedText) => {
+                            fileScanner.clear();
+                            handleEmbeddedScan(decodedText, false);
+                        })
+                        .catch(() => {
+                            try { fileScanner.clear(); } catch (_) {}
+                            setAdminScannerStatus("⚠️ No readable QR code found in image.", "warn");
+                            toast("Could not decode QR from that image. Try a clearer crop.", "warning");
+                        });
+                })
+                .finally(() => {
+                    adminQrFileInput.value = "";
+                });
+        });
+    }
+
+    const adminManualVerifyBtn = document.getElementById("adminManualVerifyBtn");
+    const adminManualInput = document.getElementById("adminManualPayloadInput");
+    if (adminManualVerifyBtn && adminManualInput) {
+        adminManualVerifyBtn.addEventListener("click", () => {
+            const val = adminManualInput.value.trim();
+            if (!val) return toast("Enter a Batch ID or QR payload.", "warning");
+            handleEmbeddedScan(val, false);
+        });
+        adminManualInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                e.preventDefault();
+                adminManualVerifyBtn.click();
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Embedded Audit Ledger (Search, Filter Pills, Altered Watermark, KPIs)
+    // -------------------------------------------------------------------------
+    function renderAuditLogs() {
+        const tbody = document.getElementById("logTableBody");
+        if (!tbody) return;
+        tbody.innerHTML = "";
+        latestAuditExportRows = [];
+
+        let total = 0;
+        let success = 0;
+        let blocked = 0;
+        let fraud = 0;
+        let visible = 0;
+
+        const searchQ = (document.getElementById("adminLogSearch")?.value || "").trim().toLowerCase();
+        const altOnly = Boolean(document.getElementById("adminLogAlteredOnly")?.checked);
+
+        cachedLogs.forEach((log) => {
+            total++;
+            const bId = log.scannedBatch || log.batchId || "Unknown";
+            const medLabel = log.medicationName ? ` (${log.medicationName})` : "";
+            const loc = log.checkpointLocation || "Checkpoint";
+            const dt = log.eventTime ? new Date(log.eventTime).toLocaleString() : "N/A";
+            const info = classifyAuditStatus(log.verificationStatus);
+
+            if (info.bucket === "success") success++;
+            else if (info.bucket === "fraud") fraud++;
+            else if (info.bucket === "blocked") blocked++;
+
+            const liveProd = latestProductsCache[bId];
+            const isAltered = Boolean(liveProd && liveProd.isAltered === true);
+            const altCount = (liveProd && liveProd.alterationCount) || 1;
+
+            latestAuditExportRows.push([dt, bId + medLabel, isAltered ? `YES (x${altCount})` : "NO", loc, info.label]);
+
+            if (activeLogFilter !== "ALL" && info.bucket !== activeLogFilter) return;
+            if (altOnly && !isAltered) return;
+            if (searchQ && !`${bId} ${medLabel} ${loc} ${info.label}`.toLowerCase().includes(searchQ)) return;
+
+            visible++;
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-slate-500/5 transition";
+
+            const tdTime = document.createElement("td");
+            tdTime.className = "p-3.5 font-mono text-xs pims-muted whitespace-nowrap";
+            tdTime.textContent = dt;
+
+            const tdBatch = document.createElement("td");
+            tdBatch.className = "p-3.5 font-semibold";
+            tdBatch.textContent = bId + medLabel;
+            if (isAltered) {
+                const wm = document.createElement("span");
+                wm.className = "ml-2 px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-400 border border-amber-500/40";
+                wm.textContent = `⚠️×${altCount}`;
+                tdBatch.appendChild(wm);
+            }
+
+            const tdLoc = document.createElement("td");
+            tdLoc.className = "p-3.5 pims-muted text-xs";
+            tdLoc.textContent = loc;
+
+            const tdStatus = document.createElement("td");
+            tdStatus.className = "p-3.5";
+            const pill = document.createElement("span");
+            pill.className = `px-2.5 py-0.5 text-xs rounded-full whitespace-nowrap ${info.badgeClass}`;
+            pill.textContent = info.label;
+            tdStatus.appendChild(pill);
+
+            tr.appendChild(tdTime);
+            tr.appendChild(tdBatch);
+            tr.appendChild(tdLoc);
+            tr.appendChild(tdStatus);
+            tbody.appendChild(tr);
+        });
+
+        if (visible === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="p-6 text-center pims-muted italic">No matching audit logs found.</td></tr>';
+        }
+
+        document.getElementById("countTotal").textContent = total;
+        document.getElementById("countSuccess").textContent = success;
+        document.getElementById("countBlocked").textContent = blocked;
+        document.getElementById("countFraud").textContent = fraud;
+    }
+
+    document.querySelectorAll(".admin-log-flt").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            activeLogFilter = btn.dataset.logFlt;
+            document.querySelectorAll(".admin-log-flt").forEach((b) => {
+                b.className = b.dataset.logFlt === activeLogFilter
+                    ? "admin-log-flt px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer"
+                    : "admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer";
+            });
+            renderAuditLogs();
+        });
+    });
+
+    const adminLogSearch = document.getElementById("adminLogSearch");
+    const adminLogAlteredOnly = document.getElementById("adminLogAlteredOnly");
+    if (adminLogSearch) adminLogSearch.addEventListener("input", renderAuditLogs);
+    if (adminLogAlteredOnly) adminLogAlteredOnly.addEventListener("change", renderAuditLogs);
+
+    // -------------------------------------------------------------------------
+    // CSV Exports (Inventory CSV & Audit Logs CSV)
+    // -------------------------------------------------------------------------
+    function exportInventoryCsv() {
+        const rows = Object.keys(latestProductsCache).map((id) => {
+            const p = latestProductsCache[id] || {};
+            return [
+                id,
+                p.productName || "",
+                p.gtinCode || "",
+                p.supplierName || "",
+                getExpiryString(p),
+                p.stockCount ?? 0,
+                p.unitPrice !== undefined ? Number(p.unitPrice).toFixed(2) : "0.00",
+                p.safetyStatus || "AUTHORIZED",
+                p.isAltered ? `YES (x${p.alterationCount || 1})` : "NO",
+                p.lastModifiedBy || ""
+            ];
+        });
+        downloadCsv(
+            `pims_inventory_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Batch ID", "Medication Name", "GTIN", "Supplier", "Expiry Date", "Stock", "Unit Price (RM)", "Safety Status", "Altered", "Last Modified By"],
+            rows
+        );
+    }
+
+    function exportAuditCsv() {
+        downloadCsv(
+            `pims_audit_logs_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Timestamp", "Batch ID", "Altered", "Checkpoint Location", "Verification Status"],
+            latestAuditExportRows
+        );
+    }
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+        if (activeView === "batches" || activeView === "studio") {
+            exportInventoryCsv();
+        } else {
+            exportAuditCsv();
+        }
+    });
+
+    const exportInvBtn = document.getElementById("exportInventoryCsvBtn");
+    if (exportInvBtn) exportInvBtn.addEventListener("click", exportInventoryCsv);
+
+    const exportLogsBtn = document.getElementById("exportLogsCsvBtn");
+    if (exportLogsBtn) exportLogsBtn.addEventListener("click", exportAuditCsv);
+
+    document.getElementById("clearLogsBtn").addEventListener("click", () => {
+        if (confirm("Clear all scan audit logs permanently?")) {
+            db.ref("scan_logs").remove()
+                .then(() => toast("Audit logs cleared.", "info"))
+                .catch((err) => toast("Error clearing logs: " + err.message, "error"));
+        }
+    });
+
+    // -------------------------------------------------------------------------
+    // Firebase Real-Time Listeners (Started ONLY after Admin auth passes)
+    // -------------------------------------------------------------------------
+    function startRealtimeListeners() {
+        if (listenersStarted) return;
+        listenersStarted = true;
+
+        db.ref("products").on("value", (snap) => {
+            latestProductsCache = snap.val() || {};
+            renderBatchesTable(latestProductsCache);
+            renderAuditLogs();
+        }, (err) => toast("Products sync error: " + err.message, "error"));
+
+        db.ref("scan_logs").on("value", (snap) => {
+            const data = snap.val();
+            cachedLogs = data ? Object.keys(data).map((k) => data[k]).reverse() : [];
+            renderAuditLogs();
+        }, (err) => toast("Logs sync error: " + err.message, "error"));
+    }
+
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+        stopEmbeddedScanner();
+        auth.signOut().then(() => window.location.replace("login.html"));
+    });
+
+    auth.onAuthStateChanged((user) => {
+        if (!user) {
+            currentUserRole = null;
+            window.location.replace("login.html");
+            return;
+        }
+        const emailEl = document.getElementById("sidebarUserEmail");
+        if (emailEl) emailEl.textContent = user.email || user.uid;
+
+        db.ref("users/" + user.uid).once("value").then((snap) => {
+            const u = snap.val();
+            if (!u || u.role !== "ADMIN") {
+                currentUserRole = u ? u.role : null;
+                toast("Access Denied: Administrative Clearance Required.", "error");
+                window.location.replace("patient.html");
+                return;
+            }
+            currentUserRole = "ADMIN";
+            const delAltBtn = document.getElementById("deleteAlterationBtn");
+            if (delAltBtn) delAltBtn.classList.remove("hidden");
+            startRealtimeListeners();
+        }).catch(() => {
+            currentUserRole = null;
+            window.location.replace("login.html");
+        });
+    });
+})();
