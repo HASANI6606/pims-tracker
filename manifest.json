@@ -1,0 +1,26 @@
+{
+    "name": "PIMS — Pharmacy Inventory & QR Verification",
+    "short_name": "PIMS",
+    "description": "Cloud-synchronized Pharmaceutical Product Information Management System with SHA-256 QR verification and live WebSocket recall interception (UniMAP FYP II).",
+    "start_url": "./index.html",
+    "scope": "./",
+    "display": "standalone",
+    "orientation": "portrait-primary",
+    "background_color": "#060b18",
+    "theme_color": "#060b18",
+    "categories": ["medical", "health", "utilities"],
+    "icons": [
+        {
+            "src": "./icons/pims-icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "./icons/pims-icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ]
+}

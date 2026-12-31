@@ -5,12 +5,19 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#060b18">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PIMS">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/pims-icon-180.png">
     <title>PIMS — UniMAP FYP II Pharmacist Workspace</title>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
@@ -36,6 +43,9 @@
                 </button>
                 <button type="button" data-view="batches" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
                     <span>🗂️</span><span>Registered Batches</span>
+                </button>
+                <button type="button" data-view="analytics" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📊</span><span>Analytics &amp; FEFO Dispense</span>
                 </button>
                 <button type="button" data-view="alteration" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
                     <span>🔧</span><span>Data Alteration Hub</span>
@@ -302,6 +312,138 @@
                             </thead>
                             <tbody id="productsTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
                         </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 7: ANALYTICS & SMART FEFO DISPENSING -->
+            <section id="view-analytics" class="view-section hidden space-y-6">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div>
+                        <h1 class="text-2xl font-bold text-emerald-400">📊 Executive Analytics &amp; Smart FEFO Dispensing</h1>
+                        <p class="text-sm pims-muted mt-1">Real-time inventory intelligence with First-Expired, First-Out (FEFO) batch selection and atomic Firebase <code>transaction()</code> concurrency protection.</p>
+                    </div>
+                    <span class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/70 self-start sm:self-auto">
+                        Atomic RTDB Transactions Active
+                    </span>
+                </div>
+
+                <!-- Executive KPI Row -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase pims-muted">Total Units in Stock</div>
+                        <div id="anTotalUnits" class="text-2xl font-bold mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-blue-400">Portfolio Value</div>
+                        <div id="anTotalValue" class="text-2xl font-bold text-blue-400 mt-1">RM 0.00</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-emerald-400">Authenticity Rate</div>
+                        <div id="anAuthRate" class="text-2xl font-bold text-emerald-400 mt-1">—</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-purple-400">Stock Transactions</div>
+                        <div id="anDispenseCount" class="text-2xl font-bold text-purple-400 mt-1">0</div>
+                    </div>
+                </div>
+
+                <!-- Live Chart.js Visualizations -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    <div class="pims-card border rounded-xl p-5 shadow-xl">
+                        <h2 class="text-sm font-bold mb-1">Verification &amp; Risk Outcomes</h2>
+                        <p class="text-[11px] pims-muted mb-3">Live distribution across all scan &amp; security events</p>
+                        <div class="relative h-56">
+                            <canvas id="chartScanOutcomes"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="pims-card border rounded-xl p-5 shadow-xl">
+                        <h2 class="text-sm font-bold mb-1">Inventory Expiry Horizon</h2>
+                        <p class="text-[11px] pims-muted mb-3">Batch count grouped by days remaining until expiry</p>
+                        <div class="relative h-56">
+                            <canvas id="chartExpiryHorizon"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="pims-card border rounded-xl p-5 shadow-xl">
+                        <h2 class="text-sm font-bold mb-1">Top Stock Value (RM)</h2>
+                        <p class="text-[11px] pims-muted mb-3">Highest-value active pharmaceutical batches</p>
+                        <div class="relative h-56">
+                            <canvas id="chartTopValue"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Smart FEFO Dispensing & Restock Console -->
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                    <div class="xl:col-span-2 pims-card border rounded-xl p-6 shadow-xl space-y-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-lg font-bold">💊 Smart FEFO Dispense / Restock</h2>
+                                <p class="text-xs pims-muted mt-0.5">Automatically picks the earliest-expiring <strong>AUTHORIZED</strong> batch and blocks concurrent recall race conditions via atomic Firebase <code>transaction()</code>.</p>
+                            </div>
+                        </div>
+
+                        <form id="fefoForm" class="space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label for="fefoMedSelect" class="block text-xs font-semibold pims-muted mb-1.5">1. Select Medication</label>
+                                    <select id="fefoMedSelect" required class="pims-input w-full px-3 py-2.5 rounded-lg border text-sm">
+                                        <option value="">-- Select Medication --</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="fefoModeSelect" class="block text-xs font-semibold pims-muted mb-1.5">2. Transaction Type</label>
+                                    <select id="fefoModeSelect" class="pims-input w-full px-3 py-2.5 rounded-lg border text-sm">
+                                        <option value="DISPENSE">Dispense (Stock-Out via FEFO)</option>
+                                        <option value="RESTOCK">Restock (Stock-In to Batch)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Live FEFO Recommendation Card -->
+                            <div id="fefoRecommendationCard" class="pims-sub border rounded-xl p-4 text-xs space-y-1.5">
+                                <div class="font-semibold pims-muted">Select a medication above to compute the optimal FEFO batch recommendation.</div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div>
+                                    <label for="fefoBatchOverride" class="block text-xs font-semibold pims-muted mb-1.5">Target Batch (FEFO Auto)</label>
+                                    <select id="fefoBatchOverride" required class="pims-input w-full px-3 py-2.5 rounded-lg border font-mono text-xs">
+                                        <option value="">-- Auto-selected --</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="fefoQtyInput" class="block text-xs font-semibold pims-muted mb-1.5">Quantity (Units)</label>
+                                    <input id="fefoQtyInput" type="number" min="1" value="1" required class="pims-input w-full px-3 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="fefoNoteInput" class="block text-xs font-semibold pims-muted mb-1.5">Counter / Ref Note</label>
+                                    <input id="fefoNoteInput" type="text" placeholder="e.g. Outpatient Counter 1" class="pims-input w-full px-3 py-2.5 rounded-lg border text-sm">
+                                </div>
+                            </div>
+
+                            <button id="fefoSubmitBtn" type="submit" class="w-full py-3 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg transition cursor-pointer">
+                                ⚡ Execute Atomic FEFO Transaction
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="pims-card border rounded-xl overflow-hidden shadow-xl flex flex-col">
+                        <div class="px-5 py-4 border-b border-[var(--border-subtle)]">
+                            <h2 class="text-sm font-bold">Recent Stock Movements</h2>
+                            <p class="text-[11px] pims-muted">Atomic dispense &amp; restock ledger</p>
+                        </div>
+                        <div class="overflow-y-auto max-h-96 flex-1">
+                            <table class="w-full text-left text-xs">
+                                <tbody id="fefoHistoryBody" class="divide-y divide-[var(--border-subtle)]">
+                                    <tr>
+                                        <td class="p-5 text-center pims-muted italic">No stock movements logged yet.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </section>

@@ -46,6 +46,9 @@
     let isHandlingAdminScan = false;
     const selectedBatchIds = new Set();
     let cachedStaffMap = {};
+    let chartScanOutcomes = null;
+    let chartExpiryHorizon = null;
+    let chartTopValue = null;
 
     // Tracks the currently displayed QR asset (fixes download/print filename mismatch)
     let currentQrAsset = {
@@ -60,6 +63,7 @@
     const viewTitles = {
         studio: "Inventory & QR Studio",
         batches: "Registered Batches",
+        analytics: "Analytics & FEFO Dispense",
         alteration: "Data Alteration Hub",
         scanner: "Scanner & Verification",
         ledger: "Audit Ledger",
@@ -1093,6 +1097,9 @@
         if (viewName === "scanner") {
             startEmbeddedScanner();
         }
+        if (viewName === "analytics") {
+            renderAnalyticsDashboard();
+        }
     }
 
     document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -1732,6 +1739,440 @@
     }
 
     // -------------------------------------------------------------------------
+    // Executive Analytics (Chart.js) & Smart FEFO Atomic Dispensing
+    // -------------------------------------------------------------------------
+    function getChartPalette() {
+        const isLight = document.documentElement.getAttribute("data-theme") === "light";
+        return {
+            text: isLight ? "#334155" : "#cbd5e1",
+            grid: isLight ? "rgba(148, 163, 184, 0.25)" : "rgba(51, 65, 85, 0.45)"
+        };
+    }
+
+    function renderAnalyticsCharts() {
+        if (typeof Chart === "undefined") return;
+        const palette = getChartPalette();
+
+        // 1. Scan Outcomes Breakdown (Doughnut)
+        let authentic = 0;
+        let blocked = 0;
+        let fraud = 0;
+        let adminOps = 0;
+        cachedLogs.forEach((log) => {
+            const info = classifyAuditStatus(log.verificationStatus);
+            if (info.bucket === "success") authentic++;
+            else if (info.bucket === "blocked") blocked++;
+            else if (info.bucket === "fraud") fraud++;
+            else adminOps++;
+        });
+
+        const scanCanvas = document.getElementById("chartScanOutcomes");
+        if (scanCanvas) {
+            const dataArr = [authentic, blocked, fraud, adminOps];
+            if (chartScanOutcomes) chartScanOutcomes.destroy();
+            chartScanOutcomes = new Chart(scanCanvas, {
+                type: "doughnut",
+                data: {
+                    labels: ["Authentic", "Recalled / Expired", "Fraud / Unauth", "Admin / Stock Ops"],
+                    datasets: [{
+                        data: dataArr.some((v) => v > 0) ? dataArr : [1, 0, 0, 0],
+                        backgroundColor: ["#10b981", "#f59e0b", "#f43f5e", "#3b82f6"],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: "62%",
+                    plugins: {
+                        legend: {
+                            position: "bottom",
+                            labels: { color: palette.text, boxWidth: 10, font: { size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 2. Inventory Expiry Horizon (Bar)
+        let expPast = 0;
+        let exp30 = 0;
+        let exp90 = 0;
+        let expSafe = 0;
+        Object.keys(latestProductsCache).forEach((id) => {
+            const info = evaluateExpiry(getExpiryString(latestProductsCache[id]));
+            if (!info.isValid) return;
+            if (info.daysRemaining < 0) expPast++;
+            else if (info.daysRemaining <= 30) exp30++;
+            else if (info.daysRemaining <= 90) exp90++;
+            else expSafe++;
+        });
+
+        const expCanvas = document.getElementById("chartExpiryHorizon");
+        if (expCanvas) {
+            if (chartExpiryHorizon) chartExpiryHorizon.destroy();
+            chartExpiryHorizon = new Chart(expCanvas, {
+                type: "bar",
+                data: {
+                    labels: ["Expired", "≤ 30 Days", "31–90 Days", "> 90 Days"],
+                    datasets: [{
+                        label: "Batches",
+                        data: [expPast, exp30, exp90, expSafe],
+                        backgroundColor: ["#f43f5e", "#f59e0b", "#38bdf8", "#10b981"],
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: palette.text, font: { size: 11 } }, grid: { display: false } },
+                        y: { beginAtZero: true, ticks: { stepSize: 1, color: palette.text }, grid: { color: palette.grid } }
+                    }
+                }
+            });
+        }
+
+        // 3. Top 6 Stock Value Batches (Horizontal Bar)
+        const ranked = Object.keys(latestProductsCache)
+            .map((id) => {
+                const p = latestProductsCache[id] || {};
+                const val = Number(p.stockCount || 0) * Number(p.unitPrice || 0);
+                return { label: `${id} (${(p.productName || "").slice(0, 12)})`, value: Number.isNaN(val) ? 0 : Number(val.toFixed(2)) };
+            })
+            .sort((a, b) => b.value - a.value)
+            .slice(0, 6);
+
+        const valCanvas = document.getElementById("chartTopValue");
+        if (valCanvas) {
+            if (chartTopValue) chartTopValue.destroy();
+            chartTopValue = new Chart(valCanvas, {
+                type: "bar",
+                data: {
+                    labels: ranked.length ? ranked.map((r) => r.label) : ["No Batches"],
+                    datasets: [{
+                        label: "Value (RM)",
+                        data: ranked.length ? ranked.map((r) => r.value) : [0],
+                        backgroundColor: "#6366f1",
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    indexAxis: "y",
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { beginAtZero: true, ticks: { color: palette.text, font: { size: 10 } }, grid: { color: palette.grid } },
+                        y: { ticks: { color: palette.text, font: { size: 10 } }, grid: { display: false } }
+                    }
+                }
+            });
+        }
+    }
+
+    function renderFefoStockHistory() {
+        const tbody = document.getElementById("fefoHistoryBody");
+        if (!tbody) return;
+        const stockLogs = cachedLogs.filter((l) => {
+            const st = String(l.verificationStatus || "").toUpperCase();
+            return st.includes("DISPENSED") || st.includes("RESTOCKED");
+        });
+
+        const countEl = document.getElementById("anDispenseCount");
+        if (countEl) countEl.textContent = String(stockLogs.length);
+
+        tbody.innerHTML = "";
+        if (!stockLogs.length) {
+            tbody.innerHTML = '<tr><td class="p-5 text-center pims-muted italic">No stock movements logged yet.</td></tr>';
+            return;
+        }
+
+        stockLogs.slice(0, 15).forEach((log) => {
+            const isDispense = String(log.verificationStatus || "").toUpperCase().includes("DISPENSED");
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-slate-500/5";
+            const td = document.createElement("td");
+            td.className = "p-3.5 space-y-1";
+
+            const top = document.createElement("div");
+            top.className = "flex items-center justify-between gap-2";
+            const badge = document.createElement("span");
+            badge.className = isDispense
+                ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-950 text-teal-300 border border-teal-700"
+                : "px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-700";
+            badge.textContent = isDispense
+                ? `💊 -${log.quantityDelta || "?"} units`
+                : `📦 +${log.quantityDelta || "?"} units`;
+
+            const timeSpan = document.createElement("span");
+            timeSpan.className = "text-[10px] font-mono pims-muted";
+            timeSpan.textContent = log.eventTime ? new Date(log.eventTime).toLocaleTimeString() : "";
+            top.appendChild(badge);
+            top.appendChild(timeSpan);
+
+            const mid = document.createElement("div");
+            mid.className = "font-semibold";
+            mid.textContent = `${log.scannedBatch || "Batch"}${log.medicationName ? " • " + log.medicationName : ""}`;
+
+            const sub = document.createElement("div");
+            sub.className = "text-[11px] pims-muted";
+            sub.textContent = log.checkpointLocation || "";
+
+            td.appendChild(top);
+            td.appendChild(mid);
+            td.appendChild(sub);
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+        });
+    }
+
+    function populateFefoMedications() {
+        const medSelect = document.getElementById("fefoMedSelect");
+        if (!medSelect) return;
+        const prev = medSelect.value;
+
+        const medNames = Array.from(new Set(
+            Object.keys(latestProductsCache)
+                .map((id) => (latestProductsCache[id] && latestProductsCache[id].productName ? latestProductsCache[id].productName.trim() : ""))
+                .filter(Boolean)
+        )).sort((a, b) => a.localeCompare(b));
+
+        medSelect.innerHTML = '<option value="">-- Select Medication --</option>';
+        medNames.forEach((name) => {
+            const opt = document.createElement("option");
+            opt.value = name;
+            opt.textContent = name;
+            if (name === prev) opt.selected = true;
+            medSelect.appendChild(opt);
+        });
+
+        updateFefoRecommendation();
+    }
+
+    function updateFefoRecommendation() {
+        const medSelect = document.getElementById("fefoMedSelect");
+        const modeSelect = document.getElementById("fefoModeSelect");
+        const batchSelect = document.getElementById("fefoBatchOverride");
+        const recCard = document.getElementById("fefoRecommendationCard");
+        if (!medSelect || !batchSelect || !recCard) return;
+
+        const medName = medSelect.value;
+        const mode = modeSelect ? modeSelect.value : "DISPENSE";
+        batchSelect.innerHTML = "";
+
+        if (!medName) {
+            batchSelect.innerHTML = '<option value="">-- Auto-selected --</option>';
+            recCard.innerHTML = '<div class="font-semibold pims-muted">Select a medication above to compute the optimal FEFO batch recommendation.</div>';
+            return;
+        }
+
+        const matching = Object.keys(latestProductsCache)
+            .map((id) => {
+                const p = latestProductsCache[id] || {};
+                const expStr = getExpiryString(p);
+                return {
+                    id,
+                    p,
+                    expStr,
+                    expInfo: evaluateExpiry(expStr),
+                    status: String(p.safetyStatus || "AUTHORIZED").toUpperCase(),
+                    stock: Number(p.stockCount || 0)
+                };
+            })
+            .filter((item) => (item.p.productName || "").trim() === medName);
+
+        const skippedUnsafe = matching.filter((m) => m.status !== "AUTHORIZED" || m.expInfo.isExpired);
+        const eligible = matching
+            .filter((m) => {
+                if (mode === "DISPENSE") {
+                    return m.status === "AUTHORIZED" && !m.expInfo.isExpired && m.stock > 0;
+                }
+                return m.status === "AUTHORIZED" && !m.expInfo.isExpired;
+            })
+            .sort((a, b) => {
+                const da = a.expInfo.isValid ? a.expInfo.daysRemaining : 999999;
+                const dbVal = b.expInfo.isValid ? b.expInfo.daysRemaining : 999999;
+                return da - dbVal;
+            });
+
+        if (!eligible.length) {
+            batchSelect.innerHTML = '<option value="">No safe batch available</option>';
+            recCard.innerHTML =
+                `<div class="font-bold text-rose-400">🚨 No Safe Authorized Batch Available for "${medName}"</div>` +
+                `<div class="pims-muted mt-1">${skippedUnsafe.length} batch(es) blocked due to RECALLED, TAMPERED, or EXPIRED status (or 0 stock).</div>`;
+            return;
+        }
+
+        eligible.forEach((item, idx) => {
+            const opt = document.createElement("option");
+            opt.value = item.id;
+            const daysTxt = item.expInfo.isValid ? `${item.expInfo.daysRemaining}d` : "N/A";
+            opt.textContent = `${idx === 0 ? "★ FEFO: " : ""}${item.id} (Exp ${item.expStr} • ${daysTxt} • ${item.stock}u)`;
+            batchSelect.appendChild(opt);
+        });
+
+        const best = eligible[0];
+        const daysLabel = best.expInfo.isValid ? `${best.expInfo.daysRemaining} days remaining` : "No expiry date";
+        const skipNote = skippedUnsafe.length
+            ? `<div class="text-amber-400 mt-1">🛡️ Safety Filter: Automatically excluded ${skippedUnsafe.length} unsafe batch(es) (${skippedUnsafe.map((s) => `${s.id}:${s.expInfo.isExpired ? "EXPIRED" : s.status}`).join(", ")}).</div>`
+            : "";
+
+        recCard.innerHTML =
+            `<div class="font-bold text-emerald-400">★ FEFO Recommended Batch: <span class="font-mono">${best.id}</span></div>` +
+            `<div class="pims-muted">Earliest safe expiry: <strong>${best.expStr}</strong> (${daysLabel}) • Available Stock: <strong>${best.stock} units</strong> • Unit Price: <strong>RM ${Number(best.p.unitPrice || 0).toFixed(2)}</strong></div>` +
+            skipNote;
+    }
+
+    function renderAnalyticsDashboard() {
+        let totalUnits = 0;
+        let totalValue = 0;
+        Object.keys(latestProductsCache).forEach((id) => {
+            const p = latestProductsCache[id] || {};
+            const s = Number(p.stockCount || 0);
+            const pr = Number(p.unitPrice || 0);
+            if (!Number.isNaN(s)) totalUnits += s;
+            if (!Number.isNaN(s) && !Number.isNaN(pr)) totalValue += s * pr;
+        });
+
+        let authScans = 0;
+        let verifyScans = 0;
+        cachedLogs.forEach((l) => {
+            const info = classifyAuditStatus(l.verificationStatus);
+            if (info.bucket === "success" || info.bucket === "blocked" || info.bucket === "fraud") {
+                verifyScans++;
+                if (info.bucket === "success") authScans++;
+            }
+        });
+
+        const setEl = (id, v) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = v;
+        };
+        setEl("anTotalUnits", totalUnits.toLocaleString());
+        setEl("anTotalValue", `RM ${totalValue.toFixed(2)}`);
+        setEl("anAuthRate", verifyScans > 0 ? `${Math.round((authScans / verifyScans) * 100)}%` : "—");
+
+        populateFefoMedications();
+        renderFefoStockHistory();
+        if (activeView === "analytics") {
+            renderAnalyticsCharts();
+        }
+    }
+
+    const fefoMedSelect = document.getElementById("fefoMedSelect");
+    const fefoModeSelect = document.getElementById("fefoModeSelect");
+    if (fefoMedSelect) fefoMedSelect.addEventListener("change", updateFefoRecommendation);
+    if (fefoModeSelect) fefoModeSelect.addEventListener("change", updateFefoRecommendation);
+
+    const fefoForm = document.getElementById("fefoForm");
+    if (fefoForm) {
+        fefoForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const currentUser = auth.currentUser;
+            if (!currentUser || !isAdmin()) return;
+
+            const batchId = sanitizeKey(document.getElementById("fefoBatchOverride").value);
+            const mode = document.getElementById("fefoModeSelect").value || "DISPENSE";
+            const qty = parseInt(document.getElementById("fefoQtyInput").value, 10);
+            const note = (document.getElementById("fefoNoteInput").value || "").trim();
+            const submitBtn = document.getElementById("fefoSubmitBtn");
+
+            if (!batchId || Number.isNaN(qty) || qty <= 0) {
+                toast("Select a valid safe batch and quantity ≥ 1.", "warning");
+                return;
+            }
+
+            const actor = currentUser.email || currentUser.uid;
+            let abortReason = "";
+            let medNameSnapshot = "";
+            let beforeStock = 0;
+            let afterStock = 0;
+
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Committing Atomic Transaction...";
+
+            // Atomic Firebase RTDB transaction() prevents concurrent stock & recall race conditions (Thesis Section 5.2.1)
+            db.ref("products/" + batchId).transaction((current) => {
+                if (!current) {
+                    abortReason = "Batch no longer exists in database.";
+                    return;
+                }
+                const st = String(current.safetyStatus || "AUTHORIZED").toUpperCase();
+                if (st !== "AUTHORIZED") {
+                    abortReason = `Race-condition shield: Batch is ${st} — transaction aborted!`;
+                    return;
+                }
+                const expInfo = evaluateExpiry(getExpiryString(current));
+                if (expInfo.isExpired) {
+                    abortReason = "Safety shield: Batch is EXPIRED — transaction aborted!";
+                    return;
+                }
+
+                const curStock = Number(current.stockCount || 0);
+                beforeStock = curStock;
+                medNameSnapshot = current.productName || batchId;
+
+                if (mode === "DISPENSE") {
+                    if (curStock < qty) {
+                        abortReason = `Insufficient stock (only ${curStock} units left).`;
+                        return;
+                    }
+                    afterStock = curStock - qty;
+                } else {
+                    afterStock = curStock + qty;
+                }
+
+                current.stockCount = afterStock;
+                current.lastModifiedBy = actor;
+                current.lastStockTransactionAt = new Date().toISOString();
+                return current;
+            }, (err, committed) => {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "⚡ Execute Atomic FEFO Transaction";
+
+                if (err) {
+                    toast("Transaction failed: " + err.message, "error");
+                    return;
+                }
+                if (!committed) {
+                    toast(abortReason || "Transaction aborted due to safety constraint.", "error");
+                    return;
+                }
+
+                const locLabel = `${mode === "DISPENSE" ? "FEFO Dispense" : "Stock-In Restock"} (${beforeStock}→${afterStock})${note ? " • " + note : ""} • ${actor}`;
+                pushAuditLog(db, {
+                    scannedBatch: batchId,
+                    medicationName: medNameSnapshot,
+                    verificationStatus: mode === "DISPENSE" ? "DISPENSED_FEFO" : "RESTOCKED",
+                    checkpointLocation: locLabel,
+                    extra: { quantityDelta: qty, stockBefore: beforeStock, stockAfter: afterStock }
+                });
+
+                toast(
+                    mode === "DISPENSE"
+                        ? `Dispensed ${qty} units of ${medNameSnapshot} (${batchId}). Remaining: ${afterStock}`
+                        : `Restocked +${qty} units into ${batchId}. New Stock: ${afterStock}`,
+                    "success"
+                );
+                document.getElementById("fefoQtyInput").value = "1";
+                document.getElementById("fefoNoteInput").value = "";
+            });
+        });
+    }
+
+    // Re-render chart colors cleanly when Dark/Light theme toggles
+    const themeToggleBtnRef = document.getElementById("themeToggleBtn");
+    if (themeToggleBtnRef) {
+        themeToggleBtnRef.addEventListener("click", () => {
+            if (activeView === "analytics") {
+                setTimeout(renderAnalyticsCharts, 40);
+            }
+        });
+    }
+
+    // -------------------------------------------------------------------------
     // Firebase Real-Time Listeners (Started ONLY after Admin auth passes)
     // -------------------------------------------------------------------------
     function startRealtimeListeners() {
@@ -1742,12 +2183,14 @@
             latestProductsCache = snap.val() || {};
             renderBatchesTable(latestProductsCache);
             renderAuditLogs();
+            renderAnalyticsDashboard();
         }, (err) => toast("Products sync error: " + err.message, "error"));
 
         db.ref("scan_logs").on("value", (snap) => {
             const data = snap.val();
             cachedLogs = data ? Object.keys(data).map((k) => data[k]).reverse() : [];
             renderAuditLogs();
+            renderAnalyticsDashboard();
         }, (err) => toast("Logs sync error: " + err.message, "error"));
 
         db.ref("users").on("value", (snap) => {

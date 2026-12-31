@@ -11,13 +11,18 @@
         parseScanPayload,
         evaluateBatchRecord,
         pushAuditLog,
+        cacheBatchSnapshot,
+        getCachedBatchSnapshot,
+        initPwaInstallUi,
         toast
     } = window.PIMS;
 
     initThemeToggle("themeToggleBtn");
+    initPwaInstallUi("installAppBtn", "iosInstallModal", "closeIosInstallModal");
 
     let activeRef = null;
     let activeCallback = null;
+    let offlineFallbackTimer = null;
     let lastLoggedOutcome = null;
 
     const loadingState = document.getElementById("loadingState");
@@ -26,8 +31,18 @@
     const mainCard = document.getElementById("mainCard");
     const liveSyncBadge = document.getElementById("liveSyncBadge");
     const syncLatencyText = document.getElementById("syncLatencyText");
+    const offlineBanner = document.getElementById("offlineCacheBanner");
     const watermarkBadgeCard = document.getElementById("watermarkBadgeCard");
     const watermarkDetailText = document.getElementById("watermarkDetailText");
+
+    function setOfflineBanner(visible, cachedAtIso) {
+        if (!offlineBanner) return;
+        offlineBanner.classList.toggle("hidden", !visible);
+        if (visible) {
+            const stamp = cachedAtIso ? new Date(cachedAtIso).toLocaleString() : "earlier";
+            offlineBanner.textContent = `📶 Offline Fallback Mode: Displaying cached snapshot from ${stamp}. Reconnect for live recall sync.`;
+        }
+    }
 
     const manualLookupForm = document.getElementById("manualLookupForm");
     const manualBatchInput = document.getElementById("manualBatchInput");
@@ -174,6 +189,10 @@
     }
 
     function detachPreviousListener() {
+        if (offlineFallbackTimer) {
+            clearTimeout(offlineFallbackTimer);
+            offlineFallbackTimer = null;
+        }
         if (activeRef && activeCallback) {
             activeRef.off("value", activeCallback);
         }
@@ -184,6 +203,7 @@
 
     function subscribePatientVerification(rawToken) {
         detachPreviousListener();
+        setOfflineBanner(false);
         const parsed = parseScanPayload(rawToken);
 
         if (!parsed.batchId) {
@@ -195,12 +215,33 @@
         let initialLoad = true;
         const requestStart = performance.now();
 
+        // Offline fallback timer: if device is offline and cached snapshot exists, show it gracefully
+        offlineFallbackTimer = setTimeout(() => {
+            if (!initialLoad) return;
+            const cached = getCachedBatchSnapshot(parsed.batchId);
+            if (cached && cached.data) {
+                const cachedRes = evaluateBatchRecord(parsed.batchId, cached.data, parsed.sig);
+                renderOutcome(parsed.batchId, cached.data, cachedRes, null);
+                setOfflineBanner(true, cached.cachedAt);
+                if (syncLatencyText) syncLatencyText.textContent = "Offline cached snapshot • Waiting for network";
+            } else if (!navigator.onLine) {
+                toast("You are offline and this batch has not been cached yet.", "warning");
+            }
+        }, navigator.onLine ? 4000 : 600);
+
         activeRef = db.ref("products/" + parsed.batchId);
         activeCallback = (snapshot) => {
+            if (offlineFallbackTimer) {
+                clearTimeout(offlineFallbackTimer);
+                offlineFallbackTimer = null;
+            }
+            setOfflineBanner(false);
+
             const syncMs = initialLoad ? Math.round(performance.now() - requestStart) : null;
             const data = snapshot.val();
-            const result = evaluateBatchRecord(parsed.batchId, data, parsed.sig);
+            if (data) cacheBatchSnapshot(parsed.batchId, data);
 
+            const result = evaluateBatchRecord(parsed.batchId, data, parsed.sig);
             renderOutcome(parsed.batchId, data, result, syncMs);
 
             if (!initialLoad && result.outcome !== lastLoggedOutcome) {

@@ -14,10 +14,14 @@
         evaluateBatchRecord,
         pushAuditLog,
         getPatientUrl,
+        cacheBatchSnapshot,
+        getCachedBatchSnapshot,
+        initPwaInstallUi,
         toast
     } = window.PIMS;
 
     initThemeToggle("themeToggleBtn");
+    initPwaInstallUi("installAppBtn", "iosInstallModal", "closeIosInstallModal");
 
     let scanner = null;
     let stopJsQrWatcher = null;
@@ -114,17 +118,17 @@
 
         const startTs = performance.now();
 
-        db.ref("products/" + parsed.batchId).once("value").then((snapshot) => {
-            const elapsedMs = Math.round(performance.now() - startTs);
-            const data = snapshot.val();
+        const renderScanData = (data, elapsedMs, fromOfflineCache, cachedAtIso) => {
             const result = evaluateBatchRecord(parsed.batchId, data, parsed.sig);
 
             resultCard.classList.remove("hidden");
 
             const cardStyles = {
                 AUTHORIZED: {
-                    title: "✓ Crypto-Verified & Authentic",
-                    desc: `Verified against Firebase RTDB in ${elapsedMs} ms. Batch is authorized and unexpired.`,
+                    title: fromOfflineCache ? "✓ Verified (Offline Cache)" : "✓ Crypto-Verified & Authentic",
+                    desc: fromOfflineCache
+                        ? `Offline fallback snapshot (cached ${new Date(cachedAtIso).toLocaleString()}). Reconnect for live recall sync.`
+                        : `Verified against Firebase RTDB in ${elapsedMs} ms. Batch is authorized and unexpired.`,
                     cls: "w-full max-w-md mt-5 p-5 rounded-xl border bg-emerald-950/45 border-emerald-500 text-emerald-100"
                 },
                 RECALLED: {
@@ -190,16 +194,44 @@
                 }
             }
 
-            setScannerStatus(`✓ Completed verification for ${parsed.batchId} (${elapsedMs} ms)`, "ready");
+            setScannerStatus(
+                fromOfflineCache
+                    ? `📶 Offline cache used for ${parsed.batchId}`
+                    : `✓ Completed verification for ${parsed.batchId} (${elapsedMs} ms)`,
+                fromOfflineCache ? "warn" : "ready"
+            );
             resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
-            pushAuditLog(db, {
-                scannedBatch: parsed.batchId,
-                medicationName: data ? (data.productName || "") : "",
-                verificationStatus: result.logStatus,
-                checkpointLocation: getSelectedCheckpoint()
-            });
+            if (!fromOfflineCache) {
+                pushAuditLog(db, {
+                    scannedBatch: parsed.batchId,
+                    medicationName: data ? (data.productName || "") : "",
+                    verificationStatus: result.logStatus,
+                    checkpointLocation: getSelectedCheckpoint()
+                });
+            }
+        };
+
+        if (!navigator.onLine) {
+            const cached = getCachedBatchSnapshot(parsed.batchId);
+            if (cached && cached.data) {
+                renderScanData(cached.data, 0, true, cached.cachedAt);
+                return;
+            }
+        }
+
+        db.ref("products/" + parsed.batchId).once("value").then((snapshot) => {
+            const elapsedMs = Math.round(performance.now() - startTs);
+            const data = snapshot.val();
+            if (data) cacheBatchSnapshot(parsed.batchId, data);
+            renderScanData(data, elapsedMs, false, null);
         }).catch((err) => {
+            const cached = getCachedBatchSnapshot(parsed.batchId);
+            if (cached && cached.data) {
+                renderScanData(cached.data, 0, true, cached.cachedAt);
+                toast("Network unreachable — showing cached snapshot.", "warning");
+                return;
+            }
             isProcessingScan = false;
             setScannerStatus("Cloud network error: " + err.message, "error");
             toast("Cloud tracking network error: " + err.message, "error");

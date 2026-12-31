@@ -373,6 +373,22 @@
             };
         }
 
+        if (upper.includes("DISPENSED")) {
+            return {
+                bucket: "admin",
+                badgeClass: "bg-teal-950 text-teal-300 border border-teal-700/80 font-semibold",
+                label: "💊 DISPENSED (FEFO)"
+            };
+        }
+
+        if (upper.includes("RESTOCKED")) {
+            return {
+                bucket: "admin",
+                badgeClass: "bg-indigo-950 text-indigo-300 border border-indigo-700/80 font-semibold",
+                label: "📦 RESTOCKED"
+            };
+        }
+
         if (upper.includes("DELETED")) {
             return {
                 bucket: "admin",
@@ -579,6 +595,125 @@
         });
     }
 
+    /**
+     * Register PWA Service Worker (works on HTTPS / GitHub Pages and localhost)
+     * and auto-check for fresh updates whenever an iPhone PWA resumes.
+     */
+    function registerServiceWorker() {
+        if ("serviceWorker" in navigator && window.isSecureContext) {
+            let reloadedForSw = false;
+            navigator.serviceWorker.addEventListener("controllerchange", () => {
+                if (reloadedForSw) return;
+                reloadedForSw = true;
+                window.location.reload();
+            });
+
+            window.addEventListener("load", () => {
+                navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+                    .then((reg) => {
+                        reg.update().catch(() => {});
+                        document.addEventListener("visibilitychange", () => {
+                            if (document.visibilityState === "visible") {
+                                reg.update().catch(() => {});
+                            }
+                        });
+                    })
+                    .catch((err) => {
+                        console.warn("SW registration skipped:", err.message);
+                    });
+            });
+        }
+    }
+
+    /**
+     * Local offline batch snapshot cache (Thesis Section 5.2.1 offline fallback).
+     */
+    function cacheBatchSnapshot(batchId, data) {
+        if (!batchId || !data) return;
+        try {
+            localStorage.setItem(
+                "pims_offline_batch_" + batchId,
+                JSON.stringify({ data, cachedAt: new Date().toISOString() })
+            );
+        } catch (_) {
+            // Ignore storage quota errors
+        }
+    }
+
+    function getCachedBatchSnapshot(batchId) {
+        if (!batchId) return null;
+        try {
+            const raw = localStorage.getItem("pims_offline_batch_" + batchId);
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /**
+     * Smart PWA Install UI for both iPhone (iOS Safari Add to Home Screen)
+     * and Android / Desktop Chrome / Brave / Edge (native beforeinstallprompt).
+     */
+    function initPwaInstallUi(buttonId, iosModalId, iosCloseBtnId) {
+        const btn = document.getElementById(buttonId || "installAppBtn");
+        const iosModal = document.getElementById(iosModalId || "iosInstallModal");
+        const iosClose = document.getElementById(iosCloseBtnId || "closeIosInstallModal");
+        if (!btn) return;
+
+        const isStandalone =
+            window.matchMedia("(display-mode: standalone)").matches ||
+            window.navigator.standalone === true;
+        if (isStandalone) {
+            btn.classList.add("hidden");
+            return;
+        }
+
+        const ua = navigator.userAgent || "";
+        const isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+        let deferredPrompt = null;
+
+        if (isIos) {
+            btn.textContent = "📲 Install on iPhone";
+            btn.classList.remove("hidden");
+        }
+
+        window.addEventListener("beforeinstallprompt", (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            btn.textContent = "📲 Install App";
+            btn.classList.remove("hidden");
+        });
+
+        window.addEventListener("appinstalled", () => {
+            deferredPrompt = null;
+            btn.classList.add("hidden");
+            toast("PIMS Mobile App installed!", "success");
+        });
+
+        btn.addEventListener("click", () => {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt.userChoice.finally(() => {
+                    deferredPrompt = null;
+                });
+            } else if (iosModal) {
+                iosModal.classList.remove("hidden");
+            } else {
+                toast("Tap Share → Add to Home Screen in Safari to install PIMS.", "info");
+            }
+        });
+
+        if (iosClose && iosModal) {
+            iosClose.addEventListener("click", () => iosModal.classList.add("hidden"));
+            iosModal.addEventListener("click", (e) => {
+                if (e.target === iosModal) iosModal.classList.add("hidden");
+            });
+        }
+    }
+
+    // Automatically register Service Worker on every PIMS page
+    registerServiceWorker();
+
     global.PIMS = {
         SYSTEM_SECRET_SALT,
         sanitizeKey,
@@ -602,6 +737,10 @@
         toast,
         downloadCsv,
         pushAuditLog,
-        enableBfcacheReload
+        enableBfcacheReload,
+        registerServiceWorker,
+        cacheBatchSnapshot,
+        getCachedBatchSnapshot,
+        initPwaInstallUi
     };
 })(window);
