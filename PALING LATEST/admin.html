@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#060b18">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PIMS">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/pims-icon-180.png">
+    <title>PIMS — UniMAP FYP II Pharmacist Workspace</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row font-sans antialiased">
+
+    <!-- Sidebar -->
+    <aside class="pims-sidebar w-full lg:w-64 lg:min-h-screen border-b lg:border-b-0 lg:border-r flex flex-col justify-between shrink-0">
+        <div>
+            <div class="px-5 py-5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                <div>
+                    <div class="text-xl font-extrabold tracking-tight">PIMS</div>
+                    <div class="text-xs pims-muted font-medium mt-0.5">UniMAP FYP II</div>
+                </div>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800/60">SHA-256</span>
+            </div>
+
+            <nav class="p-3 space-y-1.5" aria-label="Primary Sidebar Navigation">
+                <button type="button" data-view="studio" class="nav-btn active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📦</span><span>Inventory &amp; QR Studio</span>
+                </button>
+                <button type="button" data-view="batches" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>🗂️</span><span>Registered Batches</span>
+                </button>
+                <button type="button" data-view="alteration" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>🔧</span><span>Data Alteration Hub</span>
+                </button>
+                <button type="button" data-view="scanner" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📷</span><span>Scanner &amp; Verification</span>
+                </button>
+                <button type="button" data-view="ledger" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>📋</span><span>Audit Ledger</span>
+                </button>
+                <button type="button" data-view="staff" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>👥</span><span>Staff &amp; Admin Manager</span>
+                </button>
+            </nav>
+
+            <div class="px-4 py-2">
+                <div class="text-[11px] font-semibold uppercase tracking-wider pims-muted mb-2">Standalone Pages</div>
+                <div class="flex flex-wrap lg:flex-col gap-1.5 text-xs">
+                    <a href="index.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">📱 Public Scanner</a>
+                    <a href="patient.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">🩺 Patient Portal</a>
+                    <a href="history.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">📊 Standalone Ledger</a>
+                    <a href="login.html" class="pims-card px-3 py-1.5 rounded-lg border hover:opacity-80 transition">🔐 Login Gate</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-3">
+            <div class="p-3.5 rounded-xl pims-card border">
+                <div class="text-[10px] font-bold tracking-wider uppercase text-blue-400">ACTIVE ROLE • ADMIN</div>
+                <div id="sidebarUserEmail" class="text-xs font-semibold truncate mt-1">Authenticating...</div>
+                <div class="flex items-center gap-1.5 text-[11px] pims-muted mt-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse inline-block"></span>
+                    <span>Firebase RTDB Synced</span>
+                </div>
+                <button id="logoutBtn" type="button" class="mt-3 w-full py-1.5 px-3 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-semibold transition cursor-pointer">
+                    Secure Sign Out
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+        <header class="pims-topbar h-14 px-6 border-b flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+                <span id="topbarTitle" class="text-sm font-bold truncate">Inventory &amp; QR Studio</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <span class="hidden sm:inline-block text-xs px-2.5 py-1 rounded-md bg-blue-950/80 text-blue-300 border border-blue-800/50 font-semibold">Admin</span>
+
+                <!-- Operational Alert Bell -->
+                <div class="relative">
+                    <button id="alertBellBtn" type="button" class="pims-card relative px-2.5 py-1.5 rounded-md border text-xs font-semibold hover:opacity-85 transition cursor-pointer" title="Expiry, Low-Stock & Safety Alerts">
+                        <span>🔔</span>
+                        <span id="alertBadgeCount" class="hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+                    </button>
+
+                    <div id="alertDropdown" class="hidden absolute right-0 mt-2 w-80 sm:w-96 pims-card border rounded-xl shadow-2xl z-50 overflow-hidden">
+                        <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                            <div>
+                                <div class="text-xs font-bold uppercase tracking-wider">Inventory &amp; Safety Alerts</div>
+                                <div id="alertSummaryBadges" class="text-[11px] pims-muted mt-0.5">All systems nominal</div>
+                            </div>
+                            <button id="closeAlertDropdownBtn" type="button" class="text-xs pims-muted hover:opacity-80 cursor-pointer">✕</button>
+                        </div>
+                        <div id="alertListContainer" class="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs"></div>
+                    </div>
+                </div>
+
+                <button id="lockSessionBtn" type="button" class="pims-card px-2.5 py-1.5 rounded-md border text-xs font-semibold hover:opacity-85 transition cursor-pointer" title="Lock Admin Workstation Immediately">
+                    🔒 Lock
+                </button>
+                <button id="exportCsvBtn" type="button" class="pims-card px-3 py-1.5 rounded-md border text-xs font-semibold hover:opacity-85 transition cursor-pointer">
+                    ⬇️ Export CSV
+                </button>
+                <button id="themeToggleBtn" type="button" class="pims-card px-2.5 py-1.5 rounded-md border text-xs cursor-pointer" title="Toggle Theme">
+                    <span id="themeIcon">☀️</span>
+                </button>
+            </div>
+        </header>
+
+        <main class="flex-1 p-6 max-w-6xl w-full mx-auto space-y-6">
+
+            <!-- VIEW 1: INVENTORY & QR STUDIO -->
+            <section id="view-studio" class="view-section space-y-6">
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Inventory Registry &amp; Cryptographic QR Studio</h1>
+                    <p class="text-sm pims-muted mt-1">Register SHA-256 signed pharmaceutical batches, generate 180×180px QR labels, and push live safety records to Firebase.</p>
+                </div>
+
+                <!-- Localhost Public Gateway Config Banner -->
+                <div class="pims-card border rounded-xl p-4 space-y-2.5">
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <label for="gatewayUrlInput" class="text-xs font-semibold pims-muted shrink-0">🌐 Public Patient Gateway URL (GitHub Pages):</label>
+                        <div class="flex flex-1 gap-2">
+                            <input id="gatewayUrlInput" type="url" placeholder="https://hasani6606.github.io/pims-tracker" class="pims-input flex-1 px-3 py-1.5 rounded-lg border text-xs font-mono">
+                            <button id="saveGatewayBtn" type="button" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer shrink-0">
+                                Save URL
+                            </button>
+                        </div>
+                    </div>
+                    <p id="localEnvWarning" class="hidden text-[11px] text-amber-400">
+                        ⚠️ Running locally (localhost/file). Enter your GitHub Pages base URL above so smartphones scanning generated QR codes can open the live Patient Portal over 4G/5G!
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                    <div class="xl:col-span-2 pims-card border rounded-xl p-6 shadow-xl">
+                        <h2 class="text-lg font-bold">Register Crypto-Signed Batch</h2>
+                        <p class="text-xs pims-muted mt-0.5 mb-5">Computes deterministic SHA-256 digest from Batch ID, Medication Name, GTIN, Expiry Date, and System Salt.</p>
+
+                        <form id="productForm" class="space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label for="batchId" class="block text-xs font-semibold pims-muted mb-1.5">Batch ID / Unique Serial</label>
+                                    <input type="text" id="batchId" placeholder="e.g. AMX501" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="prodName" class="block text-xs font-semibold pims-muted mb-1.5">Medication Name</label>
+                                    <input type="text" id="prodName" placeholder="e.g. Amoxicillin 500mg" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="gtin" class="block text-xs font-semibold pims-muted mb-1.5">GTIN / Barcode</label>
+                                    <input type="text" id="gtin" placeholder="e.g. 09551234567890" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="expiryDate" class="block text-xs font-semibold pims-muted mb-1.5">Expiry Date</label>
+                                    <input type="date" id="expiryDate" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div>
+                                    <label for="supplierInput" class="block text-xs font-semibold pims-muted mb-1.5">Supplier Name</label>
+                                    <input type="text" id="supplierInput" placeholder="e.g. PharmaCorp Labs" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                </div>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label for="stockInput" class="block text-xs font-semibold pims-muted mb-1.5">Stock Qty</label>
+                                        <input type="number" id="stockInput" min="0" placeholder="500" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                    </div>
+                                    <div>
+                                        <label for="priceInput" class="block text-xs font-semibold pims-muted mb-1.5">Unit Price (RM)</label>
+                                        <input type="number" step="0.01" min="0" id="priceInput" placeholder="18.50" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full py-3 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg transition cursor-pointer">
+                                🔐 Sign &amp; Generate Cryptographic QR Label
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="pims-card border rounded-xl p-6 shadow-xl flex flex-col items-center justify-center text-center">
+                        <h3 class="text-base font-bold mb-3">Generated Product QR Label</h3>
+                        <div id="qrcode" class="p-4 bg-white rounded-xl shadow-inner min-h-[212px] min-w-[212px] flex items-center justify-center">
+                            <span class="text-xs text-slate-400">Submit a batch or click QR on any row</span>
+                        </div>
+                        <p id="qrCaptionLabel" class="text-xs font-mono text-blue-400 mt-3 break-all"></p>
+                        <p id="qrEncodedUrlPreview" class="hidden text-[10px] font-mono pims-muted mt-1 break-all max-w-full"></p>
+                        <p id="qrLocalhostAlert" class="hidden mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/80 border border-amber-500/60 text-amber-200 text-[11px] leading-snug">
+                            ⚠️ QR points to localhost (127.0.0.1) — phones cannot open it! Paste your GitHub Pages URL or laptop Wi-Fi IP above and click Save URL.
+                        </p>
+                        <p id="qrCompileTime" class="hidden text-[11px] text-emerald-400 mt-1 font-medium"></p>
+
+                        <div class="flex flex-wrap justify-center items-center gap-2 mt-3 text-xs">
+                            <a id="qrPatientLink" href="patient.html" target="_blank" class="hidden px-2.5 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/60 hover:bg-emerald-900">
+                                Open Link ↗
+                            </a>
+                            <button id="downloadQrBtn" type="button" class="hidden px-2.5 py-1 rounded bg-blue-950 text-blue-300 border border-blue-700/60 hover:bg-blue-900 cursor-pointer">
+                                ⬇️ PNG
+                            </button>
+                            <button id="printQrBtn" type="button" class="hidden px-2.5 py-1 rounded bg-slate-800 text-slate-200 border border-slate-600 hover:bg-slate-700 cursor-pointer">
+                                🖨️ Print Label
+                            </button>
+                            <button id="copyQrLinkBtn" type="button" class="hidden px-2.5 py-1 rounded bg-slate-800 text-slate-200 border border-slate-600 hover:bg-slate-700 cursor-pointer">
+                                📋 Copy URL
+                            </button>
+                        </div>
+
+                        <p class="text-[11px] pims-muted mt-3 leading-relaxed">
+                            Embeds a tamper-evident SHA-256 verification payload linked directly to the real-time Patient Portal.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 2: REGISTERED BATCHES LEDGER -->
+            <section id="view-batches" class="view-section hidden space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                    <div>
+                        <h1 class="text-2xl font-bold">🗂️ Certified Production Ledger Tracking</h1>
+                        <p class="text-sm pims-muted mt-1">Monitor inventory health, print bulk A4 QR label sheets, toggle AUTHORIZED / RECALLED / TAMPERED states, or delete batches.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <select id="bulkCopiesSelect" class="pims-input px-2.5 py-2 rounded-lg border text-xs" title="Copies per selected batch">
+                            <option value="1">1× each</option>
+                            <option value="2">2× each</option>
+                            <option value="3">3× each</option>
+                            <option value="6">6× each</option>
+                        </select>
+                        <button id="printBulkQrBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition">
+                            🖨️ Print A4 Labels (<span id="selectedBatchCount">0</span>)
+                        </button>
+                        <button id="exportInventoryCsvBtn" type="button" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer transition">
+                            ⬇️ Export Inventory CSV
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Live Inventory KPI Strip -->
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase pims-muted">Total Batches</div>
+                        <div id="kpiTotalBatches" class="text-xl font-bold mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-emerald-400">Authorized</div>
+                        <div id="kpiAuthorizedBatches" class="text-xl font-bold text-emerald-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-rose-400">Recalled / Tampered</div>
+                        <div id="kpiFlaggedBatches" class="text-xl font-bold text-rose-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-amber-400">Expiring ≤ 30d</div>
+                        <div id="kpiExpiringBatches" class="text-xl font-bold text-amber-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-amber-400">Low Stock ≤ 20</div>
+                        <div id="kpiLowStockBatches" class="text-xl font-bold text-amber-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-3.5">
+                        <div class="text-[10px] font-semibold uppercase text-blue-400">Stock Value</div>
+                        <div id="kpiInventoryValue" class="text-lg font-bold text-blue-400 mt-1">RM 0.00</div>
+                    </div>
+                </div>
+
+                <!-- Search & Status Filter Bar -->
+                <div class="pims-card border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <input id="batchFilterInput" type="text" placeholder="Search batch ID, medication, supplier, GTIN..." class="pims-input px-3 py-1.5 rounded-lg border text-xs w-full sm:w-72">
+                    <div class="flex flex-wrap gap-1.5 text-xs">
+                        <button type="button" data-batch-flt="ALL" class="batch-flt px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer">All</button>
+                        <button type="button" data-batch-flt="AUTHORIZED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Authorized</button>
+                        <button type="button" data-batch-flt="RECALLED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Recalled</button>
+                        <button type="button" data-batch-flt="TAMPERED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Tampered</button>
+                        <button type="button" data-batch-flt="EXPIRED" class="batch-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Expired</button>
+                    </div>
+                </div>
+
+                <div class="pims-card border rounded-xl overflow-hidden shadow-xl">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="text-xs uppercase border-b border-[var(--border-subtle)] pims-muted">
+                                <tr>
+                                    <th class="py-3.5 px-3 w-10 text-center">
+                                        <input id="selectAllBatches" type="checkbox" class="cursor-pointer" title="Select all visible batches for bulk A4 QR print">
+                                    </th>
+                                    <th class="py-3.5 px-4">Medication &amp; Supplier</th>
+                                    <th class="py-3.5 px-4">Batch ID</th>
+                                    <th class="py-3.5 px-4">Stock / Price</th>
+                                    <th class="py-3.5 px-4">Expiration</th>
+                                    <th class="py-3.5 px-4">Safety Status</th>
+                                    <th class="py-3.5 px-4 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productsTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 3: DATA ALTERATION HUB -->
+            <section id="view-alteration" class="view-section hidden space-y-6">
+                <div>
+                    <h1 class="text-2xl font-bold text-amber-400">🔧 Secure Data Alteration Hub</h1>
+                    <p class="text-sm pims-muted mt-1">Modifying stock or pricing permanently burns an immutable audit watermark into the batch record. Only admins can delete batches.</p>
+                </div>
+
+                <div class="pims-card border rounded-xl p-6 shadow-xl space-y-4 max-w-3xl">
+                    <div>
+                        <label for="editBatchId" class="block text-xs font-semibold pims-muted mb-1.5">Target Batch ID to Alter / Delete</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="editBatchId" placeholder="e.g. AMX501" class="pims-input flex-1 px-3.5 py-2.5 rounded-lg border text-sm font-mono">
+                            <button type="button" id="loadProductBtn" class="px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer shrink-0">
+                                🔍 Fetch Live Data
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="alterationBatchPreview" class="hidden p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-xs text-blue-300 font-medium"></div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="editStock" class="block text-xs font-semibold pims-muted mb-1.5">Updated Stock Quantity</label>
+                            <input type="number" min="0" id="editStock" class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                        </div>
+                        <div>
+                            <label for="editPrice" class="block text-xs font-semibold pims-muted mb-1.5">Updated Unit Price (RM)</label>
+                            <input type="number" step="0.01" min="0" id="editPrice" class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-3 pt-1">
+                        <button type="button" id="submitAlterationBtn" class="flex-1 py-3 px-4 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition cursor-pointer">
+                            💾 Apply Alteration &amp; Inject Security Watermark
+                        </button>
+                        <button type="button" id="deleteAlterationBtn" class="hidden sm:w-auto py-3 px-5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-bold text-sm border border-rose-500/60 transition cursor-pointer">
+                            🗑️ Delete Batch (Admin)
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 4: EMBEDDED SCANNER & VERIFICATION -->
+            <section id="view-scanner" class="view-section hidden space-y-6">
+                <div>
+                    <h1 class="text-2xl font-bold text-emerald-400">📷 Crypto-Scanner &amp; Verification</h1>
+                    <p class="text-sm pims-muted mt-1">Scan a batch QR code or test a payload manually to verify SHA-256 signature, safety status, and expiration.</p>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="pims-card border rounded-xl p-5 shadow-xl space-y-4">
+                        <div id="reader" class="w-full bg-black rounded-lg overflow-hidden min-h-[260px]"></div>
+                        <div id="adminQrFileDecodeHost" class="hidden"></div>
+                        <p id="adminScannerStatusBar" class="text-xs pims-muted text-center">Ready to scan.</p>
+                        <div class="flex gap-2">
+                            <label for="adminQrFileInput" class="flex-1 text-center pims-sub hover:opacity-85 border rounded-lg py-2 px-3 text-xs font-semibold cursor-pointer transition">
+                                🖼️ Upload QR Image
+                            </label>
+                            <input id="adminQrFileInput" type="file" accept="image/*" class="hidden">
+                        </div>
+                        <button id="resetScanBtn" type="button" class="hidden w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition cursor-pointer">
+                            Scan Another Product
+                        </button>
+                        <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                            <label for="adminManualPayloadInput" class="block text-xs font-semibold pims-muted">Manual Batch ID / QR Payload Verification</label>
+                            <div class="flex gap-2">
+                                <input id="adminManualPayloadInput" type="text" placeholder="e.g. AMX501 or AMX501|<sha256>" class="pims-input flex-1 px-3 py-2 rounded-lg border font-mono text-xs">
+                                <button id="adminManualVerifyBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer">
+                                    Verify
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="scanResultCard" class="pims-card border rounded-xl p-6 shadow-xl flex flex-col justify-center">
+                        <div id="scanPlaceholder" class="text-center pims-muted text-sm py-10">
+                            Point your camera at a PIMS batch QR code or enter a Batch ID to inspect verification status.
+                        </div>
+                        <div id="scanResultBody" class="hidden space-y-3">
+                            <h2 id="scanStatusTitle" class="text-xl font-bold"></h2>
+                            <p id="scanStatusDesc" class="text-xs pims-muted"></p>
+                            <div class="border-t border-[var(--border-subtle)] pt-3 space-y-2 text-sm">
+                                <div class="flex justify-between"><span class="pims-muted">Batch ID:</span> <span id="scanResBatch" class="font-mono font-bold"></span></div>
+                                <div class="flex justify-between"><span class="pims-muted">Medication:</span> <span id="scanResName" class="font-semibold"></span></div>
+                                <div class="flex justify-between"><span class="pims-muted">GTIN:</span> <span id="scanResGtin" class="font-mono"></span></div>
+                                <div class="flex justify-between"><span class="pims-muted">Expiry Date:</span> <span id="scanResExpiry" class="font-semibold"></span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 5: AUDIT LOGS -->
+            <section id="view-ledger" class="view-section hidden space-y-6">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h1 class="text-2xl font-bold">📋 Track &amp; Trace Audit Ledger</h1>
+                        <p class="text-sm pims-muted mt-1">Real-time scan logs, safety status overrides, alterations, and deletions.</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="exportLogsCsvBtn" type="button" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer">
+                            ⬇️ Export Logs CSV
+                        </button>
+                        <button id="clearLogsBtn" type="button" class="px-3.5 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 text-xs font-semibold transition cursor-pointer">
+                            Clear Logs
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase pims-muted">Total Events</div>
+                        <div id="countTotal" class="text-2xl font-bold mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-emerald-400">Authentic</div>
+                        <div id="countSuccess" class="text-2xl font-bold text-emerald-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-amber-400">Recalled / Expired</div>
+                        <div id="countBlocked" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+                    </div>
+                    <div class="pims-card border border-rose-900/70 rounded-xl p-4">
+                        <div class="text-[11px] font-semibold uppercase text-rose-400">Fraud / Unknown</div>
+                        <div id="countFraud" class="text-2xl font-bold text-rose-400 mt-1">0</div>
+                    </div>
+                </div>
+
+                <div class="pims-card border rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <input id="adminLogSearch" type="text" placeholder="Search batch, drug, or checkpoint..." class="pims-input px-3 py-1.5 rounded-lg border text-xs w-60">
+                        <label class="inline-flex items-center gap-1.5 text-xs pims-muted cursor-pointer">
+                            <input id="adminLogAlteredOnly" type="checkbox">
+                            <span>Altered watermark only</span>
+                        </label>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 text-xs">
+                        <button type="button" data-log-flt="ALL" class="admin-log-flt px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold cursor-pointer">All</button>
+                        <button type="button" data-log-flt="success" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Authentic</button>
+                        <button type="button" data-log-flt="blocked" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Blocked</button>
+                        <button type="button" data-log-flt="fraud" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Fraud</button>
+                        <button type="button" data-log-flt="admin" class="admin-log-flt px-2.5 py-1 rounded border border-[var(--border-subtle)] pims-muted cursor-pointer">Admin</button>
+                    </div>
+                </div>
+
+                <div class="pims-card border rounded-xl overflow-hidden shadow-xl">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr class="border-b border-[var(--border-subtle)] pims-muted text-xs uppercase">
+                                    <th class="p-4">Timestamp</th>
+                                    <th class="p-4">Batch ID</th>
+                                    <th class="p-4">Checkpoint Location</th>
+                                    <th class="p-4">Verification Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="logTableBody" class="divide-y divide-[var(--border-subtle)]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 6: IN-APP STAFF & ADMIN MANAGER -->
+            <section id="view-staff" class="view-section hidden space-y-6">
+                <div>
+                    <h1 class="text-2xl font-bold text-blue-400">👥 Staff &amp; Admin Access Control</h1>
+                    <p class="text-sm pims-muted mt-1">Provision new administrator accounts directly in Firebase Auth &amp; RTDB without signing out, or revoke access instantly.</p>
+                </div>
+
+                <div id="staffRulesWarning" class="hidden p-4 rounded-xl bg-amber-950/60 border border-amber-500/60 text-amber-200 text-xs space-y-1.5">
+                    <div class="font-bold">⚠️ Firebase Rule Update Needed to List All Staff</div>
+                    <p>Your current Firebase rules allow reading individual <code>users/$uid</code> nodes, not listing the parent <code>users</code> node. Add <code>".read": "auth != null &amp;&amp; root.child('users').child(auth.uid).child('role').val() === 'ADMIN'"</code> directly inside <code>"users"</code> in Firebase Console → Rules to view the full directory.</p>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                    <div class="pims-card border rounded-xl p-6 shadow-xl">
+                        <h2 class="text-base font-bold">Add New Admin / Staff Account</h2>
+                        <p class="text-xs pims-muted mt-0.5 mb-4">Uses an isolated secondary Firebase Auth session so your current admin login stays active.</p>
+
+                        <form id="createStaffForm" class="space-y-3.5">
+                            <div>
+                                <label for="staffNameInput" class="block text-xs font-semibold pims-muted mb-1">Full Name</label>
+                                <input id="staffNameInput" type="text" placeholder="e.g. Dr. Aina Rahman" required class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                            </div>
+                            <div>
+                                <label for="staffEmailInput" class="block text-xs font-semibold pims-muted mb-1">Email Address</label>
+                                <input id="staffEmailInput" type="email" placeholder="e.g. pharmacist@unimap.edu.my" required class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                            </div>
+                            <div>
+                                <label for="staffPasswordInput" class="block text-xs font-semibold pims-muted mb-1">Initial Password (min 6 chars)</label>
+                                <input id="staffPasswordInput" type="password" minlength="6" placeholder="••••••••" required class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                            </div>
+                            <div>
+                                <label for="staffRoleSelect" class="block text-xs font-semibold pims-muted mb-1">Clearance Role</label>
+                                <select id="staffRoleSelect" class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                                    <option value="ADMIN">ADMIN (Full Dashboard &amp; Recall Control)</option>
+                                    <option value="REVOKED">REVOKED (Suspended / No Admin Access)</option>
+                                </select>
+                            </div>
+                            <button id="createStaffBtn" type="submit" class="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow transition cursor-pointer">
+                                ➕ Create Staff Account
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="xl:col-span-2 pims-card border rounded-xl overflow-hidden shadow-xl">
+                        <div class="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                            <div>
+                                <h2 class="text-base font-bold">Authorized Staff Directory</h2>
+                                <p class="text-xs pims-muted">Live roles synced from Firebase <code>users/</code> node.</p>
+                            </div>
+                            <span id="staffCountBadge" class="text-xs px-2.5 py-1 rounded-full bg-blue-950 text-blue-300 border border-blue-800/60 font-semibold">0 Users</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-sm">
+                                <thead>
+                                    <tr class="border-b border-[var(--border-subtle)] pims-muted text-xs uppercase">
+                                        <th class="p-3.5">Staff Member</th>
+                                        <th class="p-3.5">Role</th>
+                                        <th class="p-3.5">Added / Metadata</th>
+                                        <th class="p-3.5 text-right">Access Control</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="staffTableBody" class="divide-y divide-[var(--border-subtle)]">
+                                    <tr>
+                                        <td colspan="4" class="p-6 text-center pims-muted italic">Loading staff directory...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Privileged Action Re-Authentication Modal -->
+    <div id="reauthModal" class="hidden fixed inset-0 z-[9000] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-md pims-card border border-amber-500/50 rounded-2xl shadow-2xl p-6 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-400">🔐 Step-Up Security Verification</div>
+                    <h3 class="text-lg font-bold mt-0.5">Confirm Admin Password</h3>
+                </div>
+                <button id="reauthCancelX" type="button" class="pims-muted hover:opacity-80 text-sm cursor-pointer">✕</button>
+            </div>
+            <p id="reauthActionDesc" class="text-xs pims-muted leading-relaxed">
+                Re-enter your administrator password to authorize this sensitive action.
+            </p>
+            <div id="reauthErrorBox" class="hidden p-2.5 rounded-lg bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs font-medium"></div>
+            <form id="reauthForm" class="space-y-3.5">
+                <div>
+                    <label for="reauthPasswordInput" class="block text-xs font-semibold pims-muted mb-1">Current Admin Password</label>
+                    <input id="reauthPasswordInput" type="password" autocomplete="current-password" placeholder="Enter your password to confirm" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                </div>
+                <div class="flex justify-end gap-2 pt-1">
+                    <button id="reauthCancelBtn" type="button" class="pims-card px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-85">
+                        Cancel
+                    </button>
+                    <button id="reauthConfirmBtn" type="submit" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold cursor-pointer">
+                        Verify &amp; Proceed
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Workstation Idle / Manual Session Lock Screen -->
+    <div id="sessionLockOverlay" class="hidden fixed inset-0 z-[9500] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="w-full max-w-md pims-card border border-blue-500/40 rounded-2xl shadow-2xl p-7 text-center space-y-4">
+            <div class="w-16 h-16 rounded-full mx-auto flex items-center justify-center text-3xl bg-blue-500/15 text-blue-400 border border-blue-500/40">
+                🔒
+            </div>
+            <div>
+                <h2 class="text-xl font-bold tracking-tight">Admin Workstation Locked</h2>
+                <p id="lockReasonText" class="text-xs pims-muted mt-1">Session locked to protect unattended clinical controls.</p>
+                <p id="lockEmailLabel" class="text-xs font-mono text-blue-400 mt-2"></p>
+            </div>
+            <div id="unlockErrorBox" class="hidden p-2.5 rounded-lg bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs font-medium text-left"></div>
+            <form id="unlockForm" class="space-y-3 text-left">
+                <div>
+                    <label for="unlockPasswordInput" class="block text-xs font-semibold pims-muted mb-1">Administrator Password</label>
+                    <input id="unlockPasswordInput" type="password" autocomplete="current-password" placeholder="Re-enter password to unlock" required class="pims-input w-full px-3.5 py-2.5 rounded-lg border text-sm">
+                </div>
+                <button id="unlockSubmitBtn" type="submit" class="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer">
+                    🔓 Unlock Workspace
+                </button>
+            </form>
+            <button id="lockSignOutBtn" type="button" class="text-xs text-rose-400 hover:underline cursor-pointer">
+                Sign out and switch account
+            </button>
+        </div>
+    </div>
+
+    <!-- Print-Only Formatted Single Medication QR Label -->
+    <div id="pimsPrintLabel" class="hidden print:block">
+        <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px;">
+            PIMS • CERTIFIED PHARMACEUTICAL LABEL
+        </div>
+        <div id="printLabelName" style="font-size: 18px; font-weight: 800; margin-bottom: 2px;"></div>
+        <div id="printLabelBatch" style="font-size: 13px; font-family: monospace; font-weight: 700; margin-bottom: 12px;"></div>
+        <div id="printLabelQr" style="display: flex; justify-content: center; margin-bottom: 12px;"></div>
+        <div id="printLabelMeta" style="font-size: 11px; font-family: monospace;"></div>
+        <div style="font-size: 10px; margin-top: 8px; opacity: 0.75;">Scan QR with smartphone camera to verify live safety status</div>
+    </div>
+
+    <!-- Print-Only Bulk A4 Medication QR Label Sheet (3 columns per page) -->
+    <div id="pimsBulkPrintSheet" class="hidden"></div>
+
+    <script src="js/firebase-config.js"></script>
+    <script src="js/pims-core.js"></script>
+    <script src="js/admin.js"></script>
+</body>
+</html>
