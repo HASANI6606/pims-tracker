@@ -4,7 +4,7 @@
  * (directly addressing Thesis Section 5.2.1 clinic network outage fallback)
  * without intercepting real-time Firebase WebSocket telemetry.
  */
-const CACHE_NAME = "pims-pwa-v1";
+const CACHE_NAME = "pims-pwa-v2";
 
 const APP_SHELL_ASSETS = [
     "./",

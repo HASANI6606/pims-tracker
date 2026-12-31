@@ -373,6 +373,22 @@
             };
         }
 
+        if (upper.includes("DISPENSED")) {
+            return {
+                bucket: "admin",
+                badgeClass: "bg-teal-950 text-teal-300 border border-teal-700/80 font-semibold",
+                label: "💊 DISPENSED (FEFO)"
+            };
+        }
+
+        if (upper.includes("RESTOCKED")) {
+            return {
+                bucket: "admin",
+                badgeClass: "bg-indigo-950 text-indigo-300 border border-indigo-700/80 font-semibold",
+                label: "📦 RESTOCKED"
+            };
+        }
+
         if (upper.includes("DELETED")) {
             return {
                 bucket: "admin",
