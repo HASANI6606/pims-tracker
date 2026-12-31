@@ -4,7 +4,7 @@
  * (directly addressing Thesis Section 5.2.1 clinic network outage fallback)
  * without intercepting real-time Firebase WebSocket telemetry.
  */
-const CACHE_NAME = "pims-pwa-v2";
+const CACHE_NAME = "pims-pwa-v3";
 
 const APP_SHELL_ASSETS = [
     "./",
@@ -61,10 +61,10 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
-    // Same-origin app files: Network-First with Cache Fallback (always fresh when online)
+    // Same-origin app files: Network-First (bypassing stale iOS HTTP cache) with offline Cache Fallback
     if (url.origin === self.location.origin) {
         event.respondWith(
-            fetch(req)
+            fetch(new Request(req, { cache: "no-cache" }))
                 .then((res) => {
                     if (res && res.status === 200) {
                         const clone = res.clone();

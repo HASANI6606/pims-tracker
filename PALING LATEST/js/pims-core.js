@@ -596,14 +596,31 @@
     }
 
     /**
-     * Register PWA Service Worker (works on HTTPS / GitHub Pages and localhost).
+     * Register PWA Service Worker (works on HTTPS / GitHub Pages and localhost)
+     * and auto-check for fresh updates whenever an iPhone PWA resumes.
      */
     function registerServiceWorker() {
         if ("serviceWorker" in navigator && window.isSecureContext) {
+            let reloadedForSw = false;
+            navigator.serviceWorker.addEventListener("controllerchange", () => {
+                if (reloadedForSw) return;
+                reloadedForSw = true;
+                window.location.reload();
+            });
+
             window.addEventListener("load", () => {
-                navigator.serviceWorker.register("./sw.js").catch((err) => {
-                    console.warn("SW registration skipped:", err.message);
-                });
+                navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+                    .then((reg) => {
+                        reg.update().catch(() => {});
+                        document.addEventListener("visibilitychange", () => {
+                            if (document.visibilityState === "visible") {
+                                reg.update().catch(() => {});
+                            }
+                        });
+                    })
+                    .catch((err) => {
+                        console.warn("SW registration skipped:", err.message);
+                    });
             });
         }
     }
