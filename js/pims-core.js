@@ -349,6 +349,14 @@
             };
         }
 
+        if (upper.includes("REAUTH_FAILED") || upper.includes("UNAUTHORIZED_ATTEMPT")) {
+            return {
+                bucket: "fraud",
+                badgeClass: "bg-rose-950 text-rose-300 border border-rose-500 font-bold",
+                label: "🚨 UNAUTHORIZED ATTEMPT"
+            };
+        }
+
         if (upper.includes("FRAUD") || upper.includes("TAMPER")) {
             return {
                 bucket: "fraud",

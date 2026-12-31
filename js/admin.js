@@ -261,7 +261,210 @@
     }
 
     // -------------------------------------------------------------------------
-    // Permanent Batch Deletion with Audit Log
+    // Defense-in-Depth: Step-Up Re-Authentication Gate & Idle Session Lock
+    // Protects unattended admin workstations from rogue staff creation/deletion.
+    // -------------------------------------------------------------------------
+    const IDLE_LOCK_MS = 5 * 60 * 1000; // Auto-lock after 5 minutes of inactivity
+    let idleTimerId = null;
+    let isSessionLocked = false;
+    let pendingReauthResolve = null;
+
+    function verifyCurrentAdminPassword(password) {
+        const user = auth.currentUser;
+        if (!user || !user.email) {
+            return Promise.reject(new Error("No authenticated admin session."));
+        }
+        const cred = firebase.auth.EmailAuthProvider.credential(user.email, password);
+        return user.reauthenticateWithCredential(cred);
+    }
+
+    function logFailedReauthAttempt(actionSummary) {
+        const actor = (auth.currentUser && auth.currentUser.email) || "Unknown";
+        pushAuditLog(db, {
+            scannedBatch: actor,
+            verificationStatus: "CRITICAL_REAUTH_FAILED",
+            checkpointLocation: `Blocked Step-Up Gate: ${actionSummary}`
+        });
+    }
+
+    /**
+     * Opens a masked password modal and verifies the logged-in admin's password
+     * server-side via Firebase reauthenticateWithCredential before sensitive actions.
+     */
+    function requireAdminReauth(actionDescription) {
+        return new Promise((resolve) => {
+            const modal = document.getElementById("reauthModal");
+            const descEl = document.getElementById("reauthActionDesc");
+            const pwdInput = document.getElementById("reauthPasswordInput");
+            const errBox = document.getElementById("reauthErrorBox");
+            if (!modal || !pwdInput) return resolve(false);
+
+            pendingReauthResolve = { resolve, actionDescription };
+            if (descEl) descEl.textContent = actionDescription;
+            if (errBox) {
+                errBox.textContent = "";
+                errBox.classList.add("hidden");
+            }
+            pwdInput.value = "";
+            modal.classList.remove("hidden");
+            setTimeout(() => pwdInput.focus(), 50);
+        });
+    }
+
+    function closeReauthModal(approved) {
+        const modal = document.getElementById("reauthModal");
+        if (modal) modal.classList.add("hidden");
+        const pwdInput = document.getElementById("reauthPasswordInput");
+        if (pwdInput) pwdInput.value = "";
+        if (pendingReauthResolve) {
+            const { resolve } = pendingReauthResolve;
+            pendingReauthResolve = null;
+            resolve(Boolean(approved));
+        }
+    }
+
+    const reauthForm = document.getElementById("reauthForm");
+    if (reauthForm) {
+        reauthForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const pwdInput = document.getElementById("reauthPasswordInput");
+            const errBox = document.getElementById("reauthErrorBox");
+            const confirmBtn = document.getElementById("reauthConfirmBtn");
+            const pwd = pwdInput ? pwdInput.value : "";
+            if (!pwd) return;
+
+            if (errBox) errBox.classList.add("hidden");
+            if (confirmBtn) {
+                confirmBtn.disabled = true;
+                confirmBtn.textContent = "Verifying...";
+            }
+
+            const actionLabel = (pendingReauthResolve && pendingReauthResolve.actionDescription) || "Privileged Action";
+
+            verifyCurrentAdminPassword(pwd)
+                .then(() => {
+                    closeReauthModal(true);
+                })
+                .catch(() => {
+                    logFailedReauthAttempt(actionLabel);
+                    if (errBox) {
+                        errBox.textContent = "Incorrect administrator password. This failed attempt has been logged to the Audit Ledger.";
+                        errBox.classList.remove("hidden");
+                    }
+                    if (pwdInput) {
+                        pwdInput.value = "";
+                        pwdInput.focus();
+                    }
+                })
+                .finally(() => {
+                    if (confirmBtn) {
+                        confirmBtn.disabled = false;
+                        confirmBtn.textContent = "Verify & Proceed";
+                    }
+                });
+        });
+    }
+
+    const reauthCancelBtn = document.getElementById("reauthCancelBtn");
+    const reauthCancelX = document.getElementById("reauthCancelX");
+    if (reauthCancelBtn) reauthCancelBtn.addEventListener("click", () => closeReauthModal(false));
+    if (reauthCancelX) reauthCancelX.addEventListener("click", () => closeReauthModal(false));
+
+    // Session Lock Screen (Manual Lock button + 5-min Idle Auto-Lock)
+    function lockAdminWorkstation(reason) {
+        if (isSessionLocked || !auth.currentUser) return;
+        isSessionLocked = true;
+        stopEmbeddedScanner();
+        closeReauthModal(false);
+
+        const overlay = document.getElementById("sessionLockOverlay");
+        const reasonEl = document.getElementById("lockReasonText");
+        const emailEl = document.getElementById("lockEmailLabel");
+        const errBox = document.getElementById("unlockErrorBox");
+        const pwdInput = document.getElementById("unlockPasswordInput");
+
+        if (reasonEl) reasonEl.textContent = reason || "Session locked to protect unattended clinical controls.";
+        if (emailEl) emailEl.textContent = auth.currentUser.email || auth.currentUser.uid;
+        if (errBox) errBox.classList.add("hidden");
+        if (pwdInput) pwdInput.value = "";
+        if (overlay) overlay.classList.remove("hidden");
+        setTimeout(() => pwdInput && pwdInput.focus(), 60);
+    }
+
+    function resetIdleTimer() {
+        if (idleTimerId) clearTimeout(idleTimerId);
+        if (isSessionLocked || !isAdmin()) return;
+        idleTimerId = setTimeout(() => {
+            lockAdminWorkstation("Auto-locked after 5 minutes of inactivity.");
+        }, IDLE_LOCK_MS);
+    }
+
+    ["mousemove", "keydown", "click", "scroll", "touchstart"].forEach((evt) => {
+        document.addEventListener(evt, resetIdleTimer, { passive: true });
+    });
+
+    const lockSessionBtn = document.getElementById("lockSessionBtn");
+    if (lockSessionBtn) {
+        lockSessionBtn.addEventListener("click", () => {
+            lockAdminWorkstation("Workstation locked manually by administrator.");
+        });
+    }
+
+    const unlockForm = document.getElementById("unlockForm");
+    if (unlockForm) {
+        unlockForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const pwdInput = document.getElementById("unlockPasswordInput");
+            const errBox = document.getElementById("unlockErrorBox");
+            const btn = document.getElementById("unlockSubmitBtn");
+            const pwd = pwdInput ? pwdInput.value : "";
+            if (!pwd) return;
+
+            if (errBox) errBox.classList.add("hidden");
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = "Verifying...";
+            }
+
+            verifyCurrentAdminPassword(pwd)
+                .then(() => {
+                    isSessionLocked = false;
+                    const overlay = document.getElementById("sessionLockOverlay");
+                    if (overlay) overlay.classList.add("hidden");
+                    if (pwdInput) pwdInput.value = "";
+                    resetIdleTimer();
+                    toast("Workstation unlocked.", "success");
+                })
+                .catch(() => {
+                    logFailedReauthAttempt("Workstation Unlock");
+                    if (errBox) {
+                        errBox.textContent = "Wrong password. Unauthorized unlock attempt logged.";
+                        errBox.classList.remove("hidden");
+                    }
+                    if (pwdInput) {
+                        pwdInput.value = "";
+                        pwdInput.focus();
+                    }
+                })
+                .finally(() => {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.textContent = "🔓 Unlock Workspace";
+                    }
+                });
+        });
+    }
+
+    const lockSignOutBtn = document.getElementById("lockSignOutBtn");
+    if (lockSignOutBtn) {
+        lockSignOutBtn.addEventListener("click", () => {
+            stopEmbeddedScanner();
+            auth.signOut().then(() => window.location.replace("login.html"));
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Permanent Batch Deletion with Step-Up Re-Auth & Audit Log
     // -------------------------------------------------------------------------
     function deleteBatchWithAudit(batchId, sourceLabel) {
         const currentUser = auth.currentUser;
@@ -278,31 +481,26 @@
         const record = latestProductsCache[cleanId];
         const medName = record && record.productName ? record.productName : "Unknown Asset";
 
-        const confirmed = confirm(
-            "PERMANENTLY DELETE BATCH?\n\n" +
-            `Batch ID : ${cleanId}\n` +
-            `Medicine : ${medName}\n\n` +
-            "This action will be recorded in the Audit Ledger."
-        );
-        if (!confirmed) return;
+        requireAdminReauth(`Permanently delete batch "${cleanId}" (${medName}) from Firebase RTDB.`).then((approved) => {
+            if (!approved) return;
 
-        const actor = currentUser.email || currentUser.uid;
-
-        db.ref("products/" + cleanId).remove()
-            .then(() => pushAuditLog(db, {
-                scannedBatch: cleanId,
-                medicationName: medName,
-                verificationStatus: "DELETED_BY_ADMIN",
-                checkpointLocation: `${sourceLabel} (${actor})`,
-                extra: { action: "DELETE_BATCH", deletedBy: actor }
-            }))
-            .then(() => {
-                if (document.getElementById("editBatchId").value.trim() === cleanId) {
-                    clearAlterationForm();
-                }
-                toast(`Batch ${cleanId} deleted and logged.`, "info");
-            })
-            .catch((err) => toast("Delete error: " + err.message, "error"));
+            const actor = currentUser.email || currentUser.uid;
+            db.ref("products/" + cleanId).remove()
+                .then(() => pushAuditLog(db, {
+                    scannedBatch: cleanId,
+                    medicationName: medName,
+                    verificationStatus: "DELETED_BY_ADMIN",
+                    checkpointLocation: `${sourceLabel} (${actor})`,
+                    extra: { action: "DELETE_BATCH", deletedBy: actor }
+                }))
+                .then(() => {
+                    if (document.getElementById("editBatchId").value.trim() === cleanId) {
+                        clearAlterationForm();
+                    }
+                    toast(`Batch ${cleanId} deleted and logged.`, "info");
+                })
+                .catch((err) => toast("Delete error: " + err.message, "error"));
+        });
     }
 
     // -------------------------------------------------------------------------
@@ -1324,11 +1522,12 @@
     if (exportLogsBtn) exportLogsBtn.addEventListener("click", exportAuditCsv);
 
     document.getElementById("clearLogsBtn").addEventListener("click", () => {
-        if (confirm("Clear all scan audit logs permanently?")) {
+        requireAdminReauth("Permanently clear all Track & Trace scan audit logs.").then((approved) => {
+            if (!approved) return;
             db.ref("scan_logs").remove()
                 .then(() => toast("Audit logs cleared.", "info"))
                 .catch((err) => toast("Error clearing logs: " + err.message, "error"));
-        }
+        });
     });
 
     // -------------------------------------------------------------------------
@@ -1414,20 +1613,23 @@
                 toggleBtn.textContent = willGrant ? "✅ Grant Admin" : "⛔ Revoke";
                 toggleBtn.addEventListener("click", () => {
                     const nextRole = willGrant ? "ADMIN" : "REVOKED";
-                    const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
-                    db.ref("users/" + uid).update({
-                        role: nextRole,
-                        updatedBy: actor,
-                        updatedAt: new Date().toISOString()
-                    }).then(() => {
-                        return pushAuditLog(db, {
-                            scannedBatch: email,
-                            verificationStatus: `STATUS_STAFF_${nextRole}`,
-                            checkpointLocation: `Staff Manager (${actor})`
-                        });
-                    }).then(() => {
-                        toast(`${email} role set to ${nextRole}`, willGrant ? "success" : "warning");
-                    }).catch((err) => toast("Role update error: " + err.message, "error"));
+                    requireAdminReauth(`Change ${email}'s clearance role to ${nextRole}.`).then((approved) => {
+                        if (!approved) return;
+                        const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
+                        db.ref("users/" + uid).update({
+                            role: nextRole,
+                            updatedBy: actor,
+                            updatedAt: new Date().toISOString()
+                        }).then(() => {
+                            return pushAuditLog(db, {
+                                scannedBatch: email,
+                                verificationStatus: `STATUS_STAFF_${nextRole}`,
+                                checkpointLocation: `Staff Manager (${actor})`
+                            });
+                        }).then(() => {
+                            toast(`${email} role set to ${nextRole}`, willGrant ? "success" : "warning");
+                        }).catch((err) => toast("Role update error: " + err.message, "error"));
+                    });
                 });
 
                 const delBtn = document.createElement("button");
@@ -1436,16 +1638,18 @@
                 delBtn.textContent = "🗑️";
                 delBtn.title = "Remove Staff Profile from Database";
                 delBtn.addEventListener("click", () => {
-                    if (!confirm(`Remove ${email} from the PIMS staff directory? They will lose admin access immediately.`)) return;
-                    const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
-                    db.ref("users/" + uid).remove()
-                        .then(() => pushAuditLog(db, {
-                            scannedBatch: email,
-                            verificationStatus: "DELETED_BY_ADMIN",
-                            checkpointLocation: `Staff Manager (${actor})`
-                        }))
-                        .then(() => toast(`Removed ${email} from staff directory.`, "info"))
-                        .catch((err) => toast("Remove error: " + err.message, "error"));
+                    requireAdminReauth(`Remove ${email} from the authorized PIMS staff directory.`).then((approved) => {
+                        if (!approved) return;
+                        const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
+                        db.ref("users/" + uid).remove()
+                            .then(() => pushAuditLog(db, {
+                                scannedBatch: email,
+                                verificationStatus: "DELETED_BY_ADMIN",
+                                checkpointLocation: `Staff Manager (${actor})`
+                            }))
+                            .then(() => toast(`Removed ${email} from staff directory.`, "info"))
+                            .catch((err) => toast("Remove error: " + err.message, "error"));
+                    });
                 });
 
                 tdAct.appendChild(toggleBtn);
@@ -1478,48 +1682,52 @@
                 return;
             }
 
-            btn.disabled = true;
-            btn.textContent = "Provisioning Account...";
+            requireAdminReauth(`Provision new ${role} staff account for ${email}.`).then((approved) => {
+                if (!approved) return;
 
-            const secondaryApp = firebase.apps.find((a) => a.name === "PIMS_AdminCreator")
-                || firebase.initializeApp(window.PIMS_FIREBASE.config, "PIMS_AdminCreator");
-            const secondaryAuth = secondaryApp.auth();
-            const actor = currentUser.email || currentUser.uid;
+                btn.disabled = true;
+                btn.textContent = "Provisioning Account...";
 
-            secondaryAuth.createUserWithEmailAndPassword(email, password)
-                .then((cred) => {
-                    const newUid = cred.user.uid;
-                    const profile = {
-                        displayName: name,
-                        email: email,
-                        role: role,
-                        createdBy: actor,
-                        createdAt: new Date().toISOString()
-                    };
-                    return db.ref("users/" + newUid).set(profile)
-                        .then(() => secondaryAuth.signOut())
-                        .then(() => {
-                            cachedStaffMap[newUid] = profile;
-                            renderStaffTable(cachedStaffMap);
-                            return pushAuditLog(db, {
-                                scannedBatch: email,
-                                verificationStatus: `STATUS_STAFF_CREATED_${role}`,
-                                checkpointLocation: `Staff Manager (${actor})`
+                const secondaryApp = firebase.apps.find((a) => a.name === "PIMS_AdminCreator")
+                    || firebase.initializeApp(window.PIMS_FIREBASE.config, "PIMS_AdminCreator");
+                const secondaryAuth = secondaryApp.auth();
+                const actor = currentUser.email || currentUser.uid;
+
+                secondaryAuth.createUserWithEmailAndPassword(email, password)
+                    .then((cred) => {
+                        const newUid = cred.user.uid;
+                        const profile = {
+                            displayName: name,
+                            email: email,
+                            role: role,
+                            createdBy: actor,
+                            createdAt: new Date().toISOString()
+                        };
+                        return db.ref("users/" + newUid).set(profile)
+                            .then(() => secondaryAuth.signOut())
+                            .then(() => {
+                                cachedStaffMap[newUid] = profile;
+                                renderStaffTable(cachedStaffMap);
+                                return pushAuditLog(db, {
+                                    scannedBatch: email,
+                                    verificationStatus: `STATUS_STAFF_CREATED_${role}`,
+                                    checkpointLocation: `Staff Manager (${actor})`
+                                });
                             });
-                        });
-                })
-                .then(() => {
-                    createStaffForm.reset();
-                    toast(`Created ${role} account for ${email}!`, "success");
-                })
-                .catch((err) => {
-                    secondaryAuth.signOut().catch(() => {});
-                    toast("Account creation failed: " + err.message, "error");
-                })
-                .finally(() => {
-                    btn.disabled = false;
-                    btn.textContent = "➕ Create Staff Account";
-                });
+                    })
+                    .then(() => {
+                        createStaffForm.reset();
+                        toast(`Created ${role} account for ${email}!`, "success");
+                    })
+                    .catch((err) => {
+                        secondaryAuth.signOut().catch(() => {});
+                        toast("Account creation failed: " + err.message, "error");
+                    })
+                    .finally(() => {
+                        btn.disabled = false;
+                        btn.textContent = "➕ Create Staff Account";
+                    });
+            });
         });
     }
 
@@ -1589,6 +1797,7 @@
             const delAltBtn = document.getElementById("deleteAlterationBtn");
             if (delAltBtn) delAltBtn.classList.remove("hidden");
             startRealtimeListeners();
+            resetIdleTimer();
         }).catch(() => {
             currentUserRole = null;
             window.location.replace("login.html");
