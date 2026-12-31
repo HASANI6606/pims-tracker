@@ -46,6 +46,9 @@
                 <button type="button" data-view="ledger" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
                     <span>📋</span><span>Audit Ledger</span>
                 </button>
+                <button type="button" data-view="staff" class="nav-btn w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-semibold pims-muted hover:bg-slate-500/10 transition text-left cursor-pointer">
+                    <span>👥</span><span>Staff &amp; Admin Manager</span>
+                </button>
             </nav>
 
             <div class="px-4 py-2">
@@ -82,6 +85,26 @@
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <span class="hidden sm:inline-block text-xs px-2.5 py-1 rounded-md bg-blue-950/80 text-blue-300 border border-blue-800/50 font-semibold">Admin</span>
+
+                <!-- Operational Alert Bell -->
+                <div class="relative">
+                    <button id="alertBellBtn" type="button" class="pims-card relative px-2.5 py-1.5 rounded-md border text-xs font-semibold hover:opacity-85 transition cursor-pointer" title="Expiry, Low-Stock & Safety Alerts">
+                        <span>🔔</span>
+                        <span id="alertBadgeCount" class="hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow">0</span>
+                    </button>
+
+                    <div id="alertDropdown" class="hidden absolute right-0 mt-2 w-80 sm:w-96 pims-card border rounded-xl shadow-2xl z-50 overflow-hidden">
+                        <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                            <div>
+                                <div class="text-xs font-bold uppercase tracking-wider">Inventory &amp; Safety Alerts</div>
+                                <div id="alertSummaryBadges" class="text-[11px] pims-muted mt-0.5">All systems nominal</div>
+                            </div>
+                            <button id="closeAlertDropdownBtn" type="button" class="text-xs pims-muted hover:opacity-80 cursor-pointer">✕</button>
+                        </div>
+                        <div id="alertListContainer" class="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs"></div>
+                    </div>
+                </div>
+
                 <button id="exportCsvBtn" type="button" class="pims-card px-3 py-1.5 rounded-md border text-xs font-semibold hover:opacity-85 transition cursor-pointer">
                     ⬇️ Export CSV
                 </button>
@@ -197,14 +220,25 @@
 
             <!-- VIEW 2: REGISTERED BATCHES LEDGER -->
             <section id="view-batches" class="view-section hidden space-y-6">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                     <div>
                         <h1 class="text-2xl font-bold">🗂️ Certified Production Ledger Tracking</h1>
-                        <p class="text-sm pims-muted mt-1">Monitor inventory health, view QR labels, toggle AUTHORIZED / RECALLED / TAMPERED states, or delete batches.</p>
+                        <p class="text-sm pims-muted mt-1">Monitor inventory health, print bulk A4 QR label sheets, toggle AUTHORIZED / RECALLED / TAMPERED states, or delete batches.</p>
                     </div>
-                    <button id="exportInventoryCsvBtn" type="button" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer shrink-0">
-                        ⬇️ Export Inventory CSV
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <select id="bulkCopiesSelect" class="pims-input px-2.5 py-2 rounded-lg border text-xs" title="Copies per selected batch">
+                            <option value="1">1× each</option>
+                            <option value="2">2× each</option>
+                            <option value="3">3× each</option>
+                            <option value="6">6× each</option>
+                        </select>
+                        <button id="printBulkQrBtn" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition">
+                            🖨️ Print A4 Labels (<span id="selectedBatchCount">0</span>)
+                        </button>
+                        <button id="exportInventoryCsvBtn" type="button" class="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer transition">
+                            ⬇️ Export Inventory CSV
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Live Inventory KPI Strip -->
@@ -252,6 +286,9 @@
                         <table class="w-full text-sm text-left">
                             <thead class="text-xs uppercase border-b border-[var(--border-subtle)] pims-muted">
                                 <tr>
+                                    <th class="py-3.5 px-3 w-10 text-center">
+                                        <input id="selectAllBatches" type="checkbox" class="cursor-pointer" title="Select all visible batches for bulk A4 QR print">
+                                    </th>
                                     <th class="py-3.5 px-4">Medication &amp; Supplier</th>
                                     <th class="py-3.5 px-4">Batch ID</th>
                                     <th class="py-3.5 px-4">Stock / Price</th>
@@ -428,10 +465,82 @@
                 </div>
             </section>
 
+            <!-- VIEW 6: IN-APP STAFF & ADMIN MANAGER -->
+            <section id="view-staff" class="view-section hidden space-y-6">
+                <div>
+                    <h1 class="text-2xl font-bold text-blue-400">👥 Staff &amp; Admin Access Control</h1>
+                    <p class="text-sm pims-muted mt-1">Provision new administrator accounts directly in Firebase Auth &amp; RTDB without signing out, or revoke access instantly.</p>
+                </div>
+
+                <div id="staffRulesWarning" class="hidden p-4 rounded-xl bg-amber-950/60 border border-amber-500/60 text-amber-200 text-xs space-y-1.5">
+                    <div class="font-bold">⚠️ Firebase Rule Update Needed to List All Staff</div>
+                    <p>Your current Firebase rules allow reading individual <code>users/$uid</code> nodes, not listing the parent <code>users</code> node. Add <code>".read": "auth != null &amp;&amp; root.child('users').child(auth.uid).child('role').val() === 'ADMIN'"</code> directly inside <code>"users"</code> in Firebase Console → Rules to view the full directory.</p>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                    <div class="pims-card border rounded-xl p-6 shadow-xl">
+                        <h2 class="text-base font-bold">Add New Admin / Staff Account</h2>
+                        <p class="text-xs pims-muted mt-0.5 mb-4">Uses an isolated secondary Firebase Auth session so your current admin login stays active.</p>
+
+                        <form id="createStaffForm" class="space-y-3.5">
+                            <div>
+                                <label for="staffNameInput" class="block text-xs font-semibold pims-muted mb-1">Full Name</label>
+                                <input id="staffNameInput" type="text" placeholder="e.g. Dr. Aina Rahman" required class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                            </div>
+                            <div>
+                                <label for="staffEmailInput" class="block text-xs font-semibold pims-muted mb-1">Email Address</label>
+                                <input id="staffEmailInput" type="email" placeholder="e.g. pharmacist@unimap.edu.my" required class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                            </div>
+                            <div>
+                                <label for="staffPasswordInput" class="block text-xs font-semibold pims-muted mb-1">Initial Password (min 6 chars)</label>
+                                <input id="staffPasswordInput" type="password" minlength="6" placeholder="••••••••" required class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                            </div>
+                            <div>
+                                <label for="staffRoleSelect" class="block text-xs font-semibold pims-muted mb-1">Clearance Role</label>
+                                <select id="staffRoleSelect" class="pims-input w-full px-3 py-2 rounded-lg border text-sm">
+                                    <option value="ADMIN">ADMIN (Full Dashboard &amp; Recall Control)</option>
+                                    <option value="REVOKED">REVOKED (Suspended / No Admin Access)</option>
+                                </select>
+                            </div>
+                            <button id="createStaffBtn" type="submit" class="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow transition cursor-pointer">
+                                ➕ Create Staff Account
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="xl:col-span-2 pims-card border rounded-xl overflow-hidden shadow-xl">
+                        <div class="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
+                            <div>
+                                <h2 class="text-base font-bold">Authorized Staff Directory</h2>
+                                <p class="text-xs pims-muted">Live roles synced from Firebase <code>users/</code> node.</p>
+                            </div>
+                            <span id="staffCountBadge" class="text-xs px-2.5 py-1 rounded-full bg-blue-950 text-blue-300 border border-blue-800/60 font-semibold">0 Users</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-sm">
+                                <thead>
+                                    <tr class="border-b border-[var(--border-subtle)] pims-muted text-xs uppercase">
+                                        <th class="p-3.5">Staff Member</th>
+                                        <th class="p-3.5">Role</th>
+                                        <th class="p-3.5">Added / Metadata</th>
+                                        <th class="p-3.5 text-right">Access Control</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="staffTableBody" class="divide-y divide-[var(--border-subtle)]">
+                                    <tr>
+                                        <td colspan="4" class="p-6 text-center pims-muted italic">Loading staff directory...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
         </main>
     </div>
 
-    <!-- Print-Only Formatted Medication QR Label -->
+    <!-- Print-Only Formatted Single Medication QR Label -->
     <div id="pimsPrintLabel" class="hidden print:block">
         <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px;">
             PIMS • CERTIFIED PHARMACEUTICAL LABEL
@@ -442,6 +551,9 @@
         <div id="printLabelMeta" style="font-size: 11px; font-family: monospace;"></div>
         <div style="font-size: 10px; margin-top: 8px; opacity: 0.75;">Scan QR with smartphone camera to verify live safety status</div>
     </div>
+
+    <!-- Print-Only Bulk A4 Medication QR Label Sheet (3 columns per page) -->
+    <div id="pimsBulkPrintSheet" class="hidden"></div>
 
     <script src="js/firebase-config.js"></script>
     <script src="js/pims-core.js"></script>

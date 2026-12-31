@@ -44,6 +44,8 @@
     let qrScannerInstance = null;
     let stopAdminJsQrWatcher = null;
     let isHandlingAdminScan = false;
+    const selectedBatchIds = new Set();
+    let cachedStaffMap = {};
 
     // Tracks the currently displayed QR asset (fixes download/print filename mismatch)
     let currentQrAsset = {
@@ -60,7 +62,8 @@
         batches: "Registered Batches",
         alteration: "Data Alteration Hub",
         scanner: "Scanner & Verification",
-        ledger: "Audit Ledger"
+        ledger: "Audit Ledger",
+        staff: "Staff & Admin Manager"
     };
 
     function isAdmin() {
@@ -343,8 +346,260 @@
         setTxt("kpiInventoryValue", `RM ${totalValue.toFixed(2)}`);
     }
 
+    // -------------------------------------------------------------------------
+    // Top-Bar Expiry, Low-Stock & Safety Alert Bell
+    // -------------------------------------------------------------------------
+    const alertBellBtn = document.getElementById("alertBellBtn");
+    const alertDropdown = document.getElementById("alertDropdown");
+    const closeAlertDropdownBtn = document.getElementById("closeAlertDropdownBtn");
+
+    function closeAlertsDropdown() {
+        if (alertDropdown) alertDropdown.classList.add("hidden");
+    }
+
+    if (alertBellBtn && alertDropdown) {
+        alertBellBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            alertDropdown.classList.toggle("hidden");
+        });
+        alertDropdown.addEventListener("click", (e) => e.stopPropagation());
+        document.addEventListener("click", closeAlertsDropdown);
+    }
+    if (closeAlertDropdownBtn) {
+        closeAlertDropdownBtn.addEventListener("click", closeAlertsDropdown);
+    }
+
+    function renderOperationalAlerts(data) {
+        const badgeEl = document.getElementById("alertBadgeCount");
+        const summaryEl = document.getElementById("alertSummaryBadges");
+        const listEl = document.getElementById("alertListContainer");
+        if (!badgeEl || !summaryEl || !listEl) return;
+
+        const alerts = [];
+        let criticalCount = 0;
+        let expiryCount = 0;
+        let lowStockCount = 0;
+
+        Object.keys(data || {}).forEach((id) => {
+            const p = data[id] || {};
+            const name = p.productName || id;
+            const status = String(p.safetyStatus || "AUTHORIZED").toUpperCase();
+            const expStr = getExpiryString(p);
+            const expInfo = evaluateExpiry(expStr);
+            const stock = Number(p.stockCount ?? 0);
+
+            if (status === "RECALLED" || status === "TAMPERED") {
+                criticalCount++;
+                alerts.push({
+                    priority: 1,
+                    tone: status === "RECALLED" ? "text-rose-400" : "text-amber-400",
+                    icon: status === "RECALLED" ? "🚨" : "⚠️",
+                    title: `${status}: ${name}`,
+                    detail: `Batch ${id} requires immediate quarantine / audit.`,
+                    action: () => {
+                        document.getElementById("batchFilterInput").value = id;
+                        switchView("batches");
+                        renderBatchesTable(latestProductsCache);
+                    }
+                });
+            }
+
+            if (expInfo.isExpired) {
+                expiryCount++;
+                alerts.push({
+                    priority: 2,
+                    tone: "text-rose-400",
+                    icon: "⏰",
+                    title: `Expired: ${name}`,
+                    detail: `Batch ${id} expired ${Math.abs(expInfo.daysRemaining)}d ago (${expStr}).`,
+                    action: () => {
+                        document.getElementById("batchFilterInput").value = id;
+                        switchView("batches");
+                        renderBatchesTable(latestProductsCache);
+                    }
+                });
+            } else if (expInfo.isExpiringSoon) {
+                expiryCount++;
+                alerts.push({
+                    priority: 3,
+                    tone: "text-amber-400",
+                    icon: "📅",
+                    title: `Expiring Soon: ${name}`,
+                    detail: `Batch ${id} expires in ${expInfo.daysRemaining}d (${expStr}).`,
+                    action: () => {
+                        document.getElementById("batchFilterInput").value = id;
+                        switchView("batches");
+                        renderBatchesTable(latestProductsCache);
+                    }
+                });
+            }
+
+            if (!Number.isNaN(stock) && stock <= 20) {
+                lowStockCount++;
+                alerts.push({
+                    priority: 4,
+                    tone: "text-amber-300",
+                    icon: "📉",
+                    title: `Low Stock (${stock} left): ${name}`,
+                    detail: `Batch ${id} is below reorder threshold (≤ 20 units). Click to update stock.`,
+                    action: () => {
+                        document.getElementById("editBatchId").value = id;
+                        loadProductForAlteration(id);
+                        switchView("alteration");
+                    }
+                });
+            }
+        });
+
+        alerts.sort((a, b) => a.priority - b.priority);
+
+        if (alerts.length === 0) {
+            badgeEl.classList.add("hidden");
+            summaryEl.textContent = "All batches healthy — no alerts";
+            listEl.innerHTML = '<div class="p-5 text-center pims-muted italic">No expired, low-stock, or safety alerts.</div>';
+            return;
+        }
+
+        badgeEl.textContent = alerts.length > 99 ? "99+" : String(alerts.length);
+        badgeEl.classList.remove("hidden");
+        summaryEl.textContent = `${criticalCount} safety • ${expiryCount} expiry • ${lowStockCount} low stock`;
+
+        listEl.innerHTML = "";
+        alerts.forEach((item) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "w-full text-left px-4 py-3 hover:bg-slate-500/10 transition flex items-start gap-2.5 cursor-pointer";
+
+            const iconSpan = document.createElement("span");
+            iconSpan.className = "text-sm leading-none mt-0.5 shrink-0";
+            iconSpan.textContent = item.icon;
+
+            const bodyDiv = document.createElement("div");
+            bodyDiv.className = "min-w-0";
+            const titleDiv = document.createElement("div");
+            titleDiv.className = `font-bold truncate ${item.tone}`;
+            titleDiv.textContent = item.title;
+            const detailDiv = document.createElement("div");
+            detailDiv.className = "pims-muted mt-0.5 leading-snug";
+            detailDiv.textContent = item.detail;
+
+            bodyDiv.appendChild(titleDiv);
+            bodyDiv.appendChild(detailDiv);
+            btn.appendChild(iconSpan);
+            btn.appendChild(bodyDiv);
+
+            btn.addEventListener("click", () => {
+                closeAlertsDropdown();
+                item.action();
+            });
+            listEl.appendChild(btn);
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Bulk A4 QR Label Printing Selection Helpers
+    // -------------------------------------------------------------------------
+    function updateSelectedBatchCounter() {
+        // Prune deleted IDs
+        Array.from(selectedBatchIds).forEach((id) => {
+            if (!latestProductsCache[id]) selectedBatchIds.delete(id);
+        });
+        const countEl = document.getElementById("selectedBatchCount");
+        if (countEl) countEl.textContent = String(selectedBatchIds.size);
+    }
+
+    const selectAllBatchesCb = document.getElementById("selectAllBatches");
+    if (selectAllBatchesCb) {
+        selectAllBatchesCb.addEventListener("change", () => {
+            const visibleCheckboxes = document.querySelectorAll(".batch-select-cb");
+            visibleCheckboxes.forEach((cb) => {
+                cb.checked = selectAllBatchesCb.checked;
+                if (cb.checked) selectedBatchIds.add(cb.dataset.batchId);
+                else selectedBatchIds.delete(cb.dataset.batchId);
+            });
+            updateSelectedBatchCounter();
+        });
+    }
+
+    const printBulkQrBtn = document.getElementById("printBulkQrBtn");
+    if (printBulkQrBtn) {
+        printBulkQrBtn.addEventListener("click", () => {
+            updateSelectedBatchCounter();
+            if (selectedBatchIds.size === 0) {
+                toast("Select at least one batch checkbox first to print A4 labels.", "warning");
+                return;
+            }
+            const sheet = document.getElementById("pimsBulkPrintSheet");
+            if (!sheet) return;
+
+            const copies = Math.max(1, parseInt(document.getElementById("bulkCopiesSelect")?.value || "1", 10));
+            sheet.innerHTML = "";
+
+            Array.from(selectedBatchIds).forEach((id) => {
+                const p = latestProductsCache[id];
+                if (!p) return;
+                const exp = getExpiryString(p);
+                const sig = p.cryptoSignature || computeSignature(id, p.productName || "", p.gtinCode || "", exp);
+                const url = getPatientUrl(id, sig);
+
+                for (let c = 0; c < copies; c++) {
+                    const card = document.createElement("div");
+                    card.className = "pims-bulk-sticker";
+
+                    const hdr = document.createElement("div");
+                    hdr.style.cssText = "font-size:9px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:3px;";
+                    hdr.textContent = "PIMS • PHARMACEUTICAL LABEL";
+
+                    const med = document.createElement("div");
+                    med.style.cssText = "font-size:12px;font-weight:800;line-height:1.2;margin-bottom:2px;";
+                    med.textContent = p.productName || "Medication";
+
+                    const bIdEl = document.createElement("div");
+                    bIdEl.style.cssText = "font-size:10px;font-family:monospace;font-weight:700;margin-bottom:6px;";
+                    bIdEl.textContent = `BATCH: ${id}`;
+
+                    const qrWrap = document.createElement("div");
+                    qrWrap.style.cssText = "display:flex;justify-content:center;padding:6px;background:#ffffff;";
+
+                    const meta = document.createElement("div");
+                    meta.style.cssText = "font-size:9px;font-family:monospace;margin-top:5px;";
+                    meta.textContent = `EXP: ${exp} | GTIN: ${p.gtinCode || "N/A"}`;
+
+                    card.appendChild(hdr);
+                    card.appendChild(med);
+                    card.appendChild(bIdEl);
+                    card.appendChild(qrWrap);
+                    card.appendChild(meta);
+                    sheet.appendChild(card);
+
+                    new QRCode(qrWrap, {
+                        text: url,
+                        width: 128,
+                        height: 128,
+                        colorDark: "#000000",
+                        colorLight: "#ffffff",
+                        correctLevel: QRCode.CorrectLevel.M
+                    });
+                }
+            });
+
+            document.body.classList.add("printing-bulk");
+            const cleanup = () => {
+                document.body.classList.remove("printing-bulk");
+                window.removeEventListener("afterprint", cleanup);
+            };
+            window.addEventListener("afterprint", cleanup);
+            setTimeout(() => {
+                window.print();
+                setTimeout(cleanup, 1500);
+            }, 120);
+        });
+    }
+
     function renderBatchesTable(data) {
         updateInventoryKpis(data);
+        renderOperationalAlerts(data);
+        updateSelectedBatchCounter();
 
         const tbody = document.getElementById("productsTableBody");
         if (!tbody) return;
@@ -369,7 +624,8 @@
         }) : [];
 
         if (!keys.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center pims-muted italic">No matching pharmaceutical batches found.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="py-8 text-center pims-muted italic">No matching pharmaceutical batches found.</td></tr>';
+            if (selectAllBatchesCb) selectAllBatchesCb.checked = false;
             return;
         }
 
@@ -385,6 +641,26 @@
 
             const tr = document.createElement("tr");
             tr.className = "hover:bg-slate-500/5 transition";
+
+            // Col 0: Selection Checkbox for Bulk A4 Print
+            const tdCheck = document.createElement("td");
+            tdCheck.className = "py-3.5 px-3 text-center";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.className = "batch-select-cb cursor-pointer";
+            cb.dataset.batchId = id;
+            cb.checked = selectedBatchIds.has(id);
+            cb.addEventListener("change", () => {
+                if (cb.checked) selectedBatchIds.add(id);
+                else selectedBatchIds.delete(id);
+                updateSelectedBatchCounter();
+                if (selectAllBatchesCb) {
+                    const allCbs = Array.from(document.querySelectorAll(".batch-select-cb"));
+                    selectAllBatchesCb.checked = allCbs.length > 0 && allCbs.every((x) => x.checked);
+                }
+            });
+            tdCheck.appendChild(cb);
+            tr.appendChild(tdCheck);
 
             // Col 1: Medication & Supplier
             const tdMed = document.createElement("td");
@@ -516,6 +792,11 @@
             tr.appendChild(tdActions);
             tbody.appendChild(tr);
         });
+
+        if (selectAllBatchesCb) {
+            const allCbs = Array.from(document.querySelectorAll(".batch-select-cb"));
+            selectAllBatchesCb.checked = allCbs.length > 0 && allCbs.every((x) => x.checked);
+        }
     }
 
     document.getElementById("batchFilterInput").addEventListener("input", () => renderBatchesTable(latestProductsCache));
@@ -1051,6 +1332,198 @@
     });
 
     // -------------------------------------------------------------------------
+    // In-App Staff & Admin Manager (Secondary Firebase Auth App)
+    // -------------------------------------------------------------------------
+    function renderStaffTable(staffMap) {
+        const tbody = document.getElementById("staffTableBody");
+        const countBadge = document.getElementById("staffCountBadge");
+        if (!tbody) return;
+        tbody.innerHTML = "";
+
+        const uids = Object.keys(staffMap || {});
+        if (countBadge) countBadge.textContent = `${uids.length} ${uids.length === 1 ? "User" : "Users"}`;
+
+        if (!uids.length) {
+            tbody.innerHTML = '<tr><td colspan="4" class="p-6 text-center pims-muted italic">No staff accounts found.</td></tr>';
+            return;
+        }
+
+        const myUid = auth.currentUser ? auth.currentUser.uid : "";
+
+        uids.forEach((uid) => {
+            const u = staffMap[uid] || {};
+            const email = u.email || "Unknown Email";
+            const displayName = u.displayName || email.split("@")[0];
+            const role = String(u.role || "REVOKED").toUpperCase();
+            const isSelf = uid === myUid;
+
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-slate-500/5 transition";
+
+            // Col 1: Name & Email
+            const tdUser = document.createElement("td");
+            tdUser.className = "p-3.5";
+            const nameEl = document.createElement("div");
+            nameEl.className = "font-semibold flex items-center gap-1.5";
+            nameEl.textContent = displayName;
+            if (isSelf) {
+                const youPill = document.createElement("span");
+                youPill.className = "px-1.5 py-0.5 text-[10px] rounded bg-blue-950 text-blue-300 border border-blue-800/60";
+                youPill.textContent = "YOU";
+                nameEl.appendChild(youPill);
+            }
+            const emailEl = document.createElement("div");
+            emailEl.className = "text-xs font-mono pims-muted";
+            emailEl.textContent = email;
+            tdUser.appendChild(nameEl);
+            tdUser.appendChild(emailEl);
+
+            // Col 2: Role Badge
+            const tdRole = document.createElement("td");
+            tdRole.className = "p-3.5";
+            const roleBadge = document.createElement("span");
+            roleBadge.className = role === "ADMIN"
+                ? "px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700"
+                : "px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-950 text-rose-300 border border-rose-700";
+            roleBadge.textContent = role;
+            tdRole.appendChild(roleBadge);
+
+            // Col 3: Metadata
+            const tdMeta = document.createElement("td");
+            tdMeta.className = "p-3.5 text-xs pims-muted";
+            const createdStr = u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "Existing";
+            const byStr = u.createdBy ? `by ${u.createdBy}` : `UID: ${uid.slice(0, 8)}...`;
+            tdMeta.textContent = `${createdStr} • ${byStr}`;
+
+            // Col 4: Role Action Buttons
+            const tdAct = document.createElement("td");
+            tdAct.className = "p-3.5 text-right whitespace-nowrap space-x-1.5";
+
+            if (isSelf) {
+                const lockNote = document.createElement("span");
+                lockNote.className = "text-[11px] pims-muted italic";
+                lockNote.textContent = "Active session";
+                tdAct.appendChild(lockNote);
+            } else {
+                const toggleBtn = document.createElement("button");
+                toggleBtn.type = "button";
+                const willGrant = role !== "ADMIN";
+                toggleBtn.className = willGrant
+                    ? "px-2.5 py-1 text-xs font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-700/70 hover:bg-emerald-900 cursor-pointer"
+                    : "px-2.5 py-1 text-xs font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-700/70 hover:bg-amber-900 cursor-pointer";
+                toggleBtn.textContent = willGrant ? "✅ Grant Admin" : "⛔ Revoke";
+                toggleBtn.addEventListener("click", () => {
+                    const nextRole = willGrant ? "ADMIN" : "REVOKED";
+                    const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
+                    db.ref("users/" + uid).update({
+                        role: nextRole,
+                        updatedBy: actor,
+                        updatedAt: new Date().toISOString()
+                    }).then(() => {
+                        return pushAuditLog(db, {
+                            scannedBatch: email,
+                            verificationStatus: `STATUS_STAFF_${nextRole}`,
+                            checkpointLocation: `Staff Manager (${actor})`
+                        });
+                    }).then(() => {
+                        toast(`${email} role set to ${nextRole}`, willGrant ? "success" : "warning");
+                    }).catch((err) => toast("Role update error: " + err.message, "error"));
+                });
+
+                const delBtn = document.createElement("button");
+                delBtn.type = "button";
+                delBtn.className = "px-2.5 py-1 text-xs font-semibold rounded bg-rose-950/90 text-rose-300 border border-rose-700/70 hover:bg-rose-900 cursor-pointer";
+                delBtn.textContent = "🗑️";
+                delBtn.title = "Remove Staff Profile from Database";
+                delBtn.addEventListener("click", () => {
+                    if (!confirm(`Remove ${email} from the PIMS staff directory? They will lose admin access immediately.`)) return;
+                    const actor = (auth.currentUser && auth.currentUser.email) || "Admin";
+                    db.ref("users/" + uid).remove()
+                        .then(() => pushAuditLog(db, {
+                            scannedBatch: email,
+                            verificationStatus: "DELETED_BY_ADMIN",
+                            checkpointLocation: `Staff Manager (${actor})`
+                        }))
+                        .then(() => toast(`Removed ${email} from staff directory.`, "info"))
+                        .catch((err) => toast("Remove error: " + err.message, "error"));
+                });
+
+                tdAct.appendChild(toggleBtn);
+                tdAct.appendChild(delBtn);
+            }
+
+            tr.appendChild(tdUser);
+            tr.appendChild(tdRole);
+            tr.appendChild(tdMeta);
+            tr.appendChild(tdAct);
+            tbody.appendChild(tr);
+        });
+    }
+
+    const createStaffForm = document.getElementById("createStaffForm");
+    if (createStaffForm) {
+        createStaffForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const currentUser = auth.currentUser;
+            if (!currentUser || !isAdmin()) return;
+
+            const name = document.getElementById("staffNameInput").value.trim();
+            const email = document.getElementById("staffEmailInput").value.trim();
+            const password = document.getElementById("staffPasswordInput").value;
+            const role = document.getElementById("staffRoleSelect").value || "ADMIN";
+            const btn = document.getElementById("createStaffBtn");
+
+            if (!name || !email || password.length < 6) {
+                toast("Fill in Name, Email, and a Password of at least 6 characters.", "warning");
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = "Provisioning Account...";
+
+            const secondaryApp = firebase.apps.find((a) => a.name === "PIMS_AdminCreator")
+                || firebase.initializeApp(window.PIMS_FIREBASE.config, "PIMS_AdminCreator");
+            const secondaryAuth = secondaryApp.auth();
+            const actor = currentUser.email || currentUser.uid;
+
+            secondaryAuth.createUserWithEmailAndPassword(email, password)
+                .then((cred) => {
+                    const newUid = cred.user.uid;
+                    const profile = {
+                        displayName: name,
+                        email: email,
+                        role: role,
+                        createdBy: actor,
+                        createdAt: new Date().toISOString()
+                    };
+                    return db.ref("users/" + newUid).set(profile)
+                        .then(() => secondaryAuth.signOut())
+                        .then(() => {
+                            cachedStaffMap[newUid] = profile;
+                            renderStaffTable(cachedStaffMap);
+                            return pushAuditLog(db, {
+                                scannedBatch: email,
+                                verificationStatus: `STATUS_STAFF_CREATED_${role}`,
+                                checkpointLocation: `Staff Manager (${actor})`
+                            });
+                        });
+                })
+                .then(() => {
+                    createStaffForm.reset();
+                    toast(`Created ${role} account for ${email}!`, "success");
+                })
+                .catch((err) => {
+                    secondaryAuth.signOut().catch(() => {});
+                    toast("Account creation failed: " + err.message, "error");
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.textContent = "➕ Create Staff Account";
+                });
+        });
+    }
+
+    // -------------------------------------------------------------------------
     // Firebase Real-Time Listeners (Started ONLY after Admin auth passes)
     // -------------------------------------------------------------------------
     function startRealtimeListeners() {
@@ -1068,6 +1541,26 @@
             cachedLogs = data ? Object.keys(data).map((k) => data[k]).reverse() : [];
             renderAuditLogs();
         }, (err) => toast("Logs sync error: " + err.message, "error"));
+
+        db.ref("users").on("value", (snap) => {
+            const warnEl = document.getElementById("staffRulesWarning");
+            if (warnEl) warnEl.classList.add("hidden");
+            cachedStaffMap = snap.val() || {};
+            renderStaffTable(cachedStaffMap);
+        }, () => {
+            // Parent /users read rule not yet added — show helpful hint + current user's own node
+            const warnEl = document.getElementById("staffRulesWarning");
+            if (warnEl) warnEl.classList.remove("hidden");
+            const me = auth.currentUser;
+            if (me) {
+                db.ref("users/" + me.uid).once("value").then((mySnap) => {
+                    if (mySnap.exists()) {
+                        cachedStaffMap = { [me.uid]: mySnap.val() };
+                        renderStaffTable(cachedStaffMap);
+                    }
+                });
+            }
+        });
     }
 
     document.getElementById("logoutBtn").addEventListener("click", () => {

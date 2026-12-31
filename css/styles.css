@@ -160,16 +160,18 @@ body {
     font-size: 0.75rem;
 }
 
-/* Print-only QR Label formatting */
+/* Print-only QR Label formatting (supports both Single Label & Bulk A4 Sheet) */
 @media print {
     body * {
         visibility: hidden !important;
     }
-    #pimsPrintLabel,
-    #pimsPrintLabel * {
+
+    body:not(.printing-bulk) #pimsPrintLabel,
+    body:not(.printing-bulk) #pimsPrintLabel * {
         visibility: visible !important;
     }
-    #pimsPrintLabel {
+
+    body:not(.printing-bulk) #pimsPrintLabel {
         display: block !important;
         position: fixed;
         inset: 0;
@@ -182,5 +184,41 @@ body {
         border: 2px solid #0f172a !important;
         border-radius: 12px;
         text-align: center;
+    }
+
+    body.printing-bulk #pimsBulkPrintSheet,
+    body.printing-bulk #pimsBulkPrintSheet * {
+        visibility: visible !important;
+    }
+
+    body.printing-bulk #pimsBulkPrintSheet {
+        display: grid !important;
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        padding: 12px;
+        background: #ffffff !important;
+        color: #0f172a !important;
+    }
+
+    .pims-bulk-sticker {
+        border: 1.5px dashed #334155 !important;
+        border-radius: 8px;
+        padding: 10px 8px;
+        text-align: center;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .pims-bulk-sticker canvas,
+    .pims-bulk-sticker img {
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        margin: 0 auto !important;
     }
 }
